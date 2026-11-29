@@ -6,19 +6,6 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-async function postControl(controlUrl: string, body: Record<string, unknown>) {
-  const res = await fetch(controlUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`Vapi control failed (${res.status}): ${text}`);
-  }
-  return text;
-}
-
 export async function POST(req: Request) {
   try {
     const { callId, action = "takeover" } = await req.json();
@@ -53,21 +40,35 @@ export async function POST(req: Request) {
       .update({ is_taken_over: isTakeover })
       .eq("id", callId);
 
-    await postControl(controlUrl, {
-      type: "control",
-      control: isTakeover ? "mute-assistant" : "unmute-assistant",
-    });
+    if (isTakeover) {
+      await fetch(controlUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "control",
+          control: "mute-assistant",
+        }),
+      });
+    } else {
+      await fetch(controlUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "control",
+          control: "unmute-assistant",
+        }),
+      });
 
-    if (!isTakeover) {
       await new Promise((r) => setTimeout(r, 300));
-      await postControl(controlUrl, {
-        type: "add-message",
-        triggerResponseEnabled: true,
-        message: {
-          role: "user",
-          content:
-            "Dongwoo Go has finished speaking and handed the call back to you. Speak out loud right now to let the other person know you are back on the line for Dongwoo Go and continue the conversation.",
-        },
+
+      await fetch(controlUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "say",
+          message: "Thank you for waiting. I am back on the line for Dongwoo Go. How can we proceed?",
+          endCallAfterSpoken: false,
+        }),
       });
     }
 
