@@ -18,7 +18,10 @@ async function translateLine(text: string, lang: string): Promise<string> {
       model: "gpt-4o-mini",
       temperature: 0.2,
       messages: [
-        { role: "system", content: `Translate to natural, polite ${lang}. Output only the translation.` },
+        {
+          role: "system",
+          content: `Translate to natural, polite ${lang}. Output only the translation.`,
+        },
         { role: "user", content: text },
       ],
     });
@@ -38,7 +41,7 @@ async function summarizeCall(transcript: string, lang: string): Promise<string> 
       messages: [
         {
           role: "system",
-          content: `Summarize in ${target} in 3-4 concise bullet points: confirmed date/time, fee/cost, reference number, and follow-up actions for Dongwoo.`,
+          content: `Summarize this phone call transcript in ${target} in 3-4 concise bullet points. Include confirmed date/time, fee/cost, reference number, and any follow-up action needed by Dongwoo Go.`,
         },
         { role: "user", content: transcript },
       ],
@@ -53,34 +56,50 @@ export async function POST(req: Request) {
   try {
     const payload = await req.json();
     const message = payload.message ?? payload;
+    const type = message.type;
     const vapiCallId = message.call?.id;
-    if (!vapiCallId) return NextResponse.json({ ok: true, ignored: "No call id" });
+
+    if (!vapiCallId) {
+      return NextResponse.json({ ok: true, ignored: "No call id" });
+    }
 
     const { data: callRow } = await supabase
       .from("calls")
-      .select("id, structured_result")
+      .select("id, is_taken_over")
       .eq("vapi_call_id", vapiCallId)
       .single();
-    if (!callRow) return NextResponse.json({ ok: true, ignored: "Call not tracked" });
 
-    const targetLang: string = callRow.structured_result?.target_lang || "Korean";
+    if (!callRow) {
+      return NextResponse.json({ ok: true, ignored: "Call not tracked in DB" });
+    }
 
-    if (message.type === "transcript" && message.transcriptType === "final") {
-      const transcriptEn: string = message.transcript ?? "";
+    if (type === "transcript" && message.transcriptType === "final") {
+      const speaker =
+        message.role === "assistant"
+          ? "ai"
+          : callRow.is_taken_over
+          ? "user"
+          : "remote";
+
+      const transcriptEn = message.transcript ?? "";
       if (transcriptEn.trim()) {
-        const translationKo = await translateLine(transcriptEn, targetLang);
+        const translationKo = await translateLine(transcriptEn, "Korean");
         await supabase.from("call_messages").insert({
           call_id: callRow.id,
-          speaker: message.role === "assistant" ? "ai" : "remote",
+          speaker,
           transcript_en: transcriptEn,
           translation_ko: translationKo,
         });
       }
     }
 
-    if (message.type === "end-of-call-report") {
-      const fullTranscript: string = message.transcript || message.artifact?.transcript || "";
-      const summaryKo = fullTranscript ? await summarizeCall(fullTranscript, targetLang) : "대화 기록 없음";
+    if (type === "end-of-call-report") {
+      const fullTranscript =
+        message.transcript || message.artifact?.transcript || "";
+      const summaryKo = fullTranscript
+        ? await summarizeCall(fullTranscript, "Korean")
+        : "대화 기록 없음";
+
       await supabase
         .from("calls")
         .update({
@@ -88,7 +107,8 @@ export async function POST(req: Request) {
           summary_ko: summaryKo,
           duration_seconds: Math.round(message.durationSeconds ?? 0),
           cost_usd: message.cost ?? null,
-          recording_url: message.recordingUrl || message.artifact?.recordingUrl || null,
+          recording_url:
+            message.recordingUrl || message.artifact?.recordingUrl || null,
           ended_at: new Date().toISOString(),
         })
         .eq("id", callRow.id);
@@ -96,9 +116,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Webhook error" },
-      { status: 500 }
-    );
+    const errorMsg = err instanceof Error ? err.message : "Webhook error";
+    return NextResponse.json({ ok: false, error: errorMsg }, { status: 500 });
   }
 }

@@ -20,7 +20,7 @@ interface CallRecord {
 interface CallMessage {
   id: string;
   call_id: string;
-  speaker: "ai" | "remote";
+  speaker: "ai" | "user" | "remote";
   transcript_en: string;
   translation_ko: string | null;
   created_at: string;
@@ -466,7 +466,11 @@ export default function HomePage() {
                       }
                     >
                       <div className="text-xs font-semibold text-slate-400">
-                        {m.speaker === "ai" ? "AI 비서" : "상대방"}
+                      {m.speaker === "ai"
+                       ? "AI 비서"
+                       : m.speaker === "user"
+                       ? "본인 (Dongwoo Go)"
+                       : "상대방"}
                       </div>
                       <div className="text-slate-100">{m.transcript_en}</div>
                       {m.translation_ko && (
