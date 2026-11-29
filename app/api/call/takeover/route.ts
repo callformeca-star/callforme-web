@@ -53,14 +53,20 @@ export async function POST(req: Request) {
     });
 
     if (!isTakeover) {
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 450));
+      await postControl(controlUrl, {
+        type: "say",
+        message: "Thank you for waiting. I am back on the line for Dongwoo Go.",
+        endCallAfterSpoken: false,
+      });
+      await new Promise((r) => setTimeout(r, 250));
       await postControl(controlUrl, {
         type: "add-message",
         triggerResponseEnabled: true,
         message: {
           role: "user",
           content:
-            "[System notice: Dongwoo has finished speaking directly and handed the call back to you. Briefly say you are back on the line for Dongwoo Go and respond to the agent's latest instructions or continue the request.]",
+            "[System notice: Dongwoo has handed the call back to you. Continue helping politely on behalf of Dongwoo Go.]",
         },
       });
     }
