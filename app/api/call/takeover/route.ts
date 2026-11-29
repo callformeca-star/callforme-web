@@ -45,8 +45,13 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "control",
-          control: "mute-assistant",
+          type: "add-message",
+          triggerResponseEnabled: false,
+          message: {
+            role: "system",
+            content:
+              "CRITICAL: Dongwoo Go is now speaking directly on the line. Stay completely silent and do not generate any response until you receive a system message telling you to resume.",
+          },
         }),
       });
     } else {
@@ -54,20 +59,13 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "control",
-          control: "unmute-assistant",
-        }),
-      });
-
-      await new Promise((r) => setTimeout(r, 300));
-
-      await fetch(controlUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "say",
-          message: "Thank you for waiting. I am back on the line for Dongwoo Go. How can we proceed?",
-          endCallAfterSpoken: false,
+          type: "add-message",
+          triggerResponseEnabled: true,
+          message: {
+            role: "system",
+            content:
+              "Dongwoo Go has finished speaking and handed the call back to you. Speak out loud right now to acknowledge you are back on the line for Dongwoo Go and continue assisting with the call.",
+          },
         }),
       });
     }
