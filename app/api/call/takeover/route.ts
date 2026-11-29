@@ -45,16 +45,22 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "add-message",
-          triggerResponseEnabled: false,
-          message: {
-            role: "system",
-            content:
-              "CRITICAL: Dongwoo Go is now speaking directly on the line. Stay completely silent and do not generate any response until you receive a system message telling you to resume.",
-          },
+          type: "control",
+          control: "mute-assistant",
         }),
       });
     } else {
+      await fetch(controlUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "control",
+          control: "unmute-assistant",
+        }),
+      });
+
+      await new Promise((r) => setTimeout(r, 300));
+
       await fetch(controlUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -64,7 +70,7 @@ export async function POST(req: Request) {
           message: {
             role: "system",
             content:
-              "Dongwoo Go has finished speaking and handed the call back to you. Speak out loud right now to acknowledge you are back on the line for Dongwoo Go and continue assisting with the call.",
+              "ROLE REMINDER: You are the personal phone assistant calling ON BEHALF OF Dongwoo Go. You are NOT the customer service agent. The recent speech claiming to be Dongwoo Go was Dongwoo Go himself speaking directly on the line. Now Dongwoo Go has handed the call back to you. Speak out loud right now to the customer service representative to confirm Dongwoo has finished speaking and continue the original mission.",
           },
         }),
       });
