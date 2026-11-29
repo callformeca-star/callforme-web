@@ -47,26 +47,36 @@ export async function POST(req: Request) {
     }
 
     const isTakeover = action === "takeover";
-    await postControl(controlUrl, {
-      type: "control",
-      control: isTakeover ? "mute-assistant" : "unmute-assistant",
-    });
 
-    if (!isTakeover) {
-      await new Promise((r) => setTimeout(r, 450));
+    if (isTakeover) {
+      await postControl(controlUrl, {
+        type: "control",
+        control: "mute-assistant",
+      });
+    } else {
+      // 1. 음소거 해제
+      await postControl(controlUrl, {
+        type: "control",
+        control: "unmute-assistant",
+      });
+      await new Promise((r) => setTimeout(r, 200));
+
+      // 2. 복귀 음성을 즉시 재생해 통화 오디오 스트림 활성화
       await postControl(controlUrl, {
         type: "say",
-        message: "Thank you for waiting. I am back on the line for Dongwoo Go.",
+        message: "I am back on the line for Dongwoo Go.",
         endCallAfterSpoken: false,
       });
-      await new Promise((r) => setTimeout(r, 250));
+      await new Promise((r) => setTimeout(r, 200));
+
+      // 3. 상대방의 말과 현재 미션에 맞춰 즉시 응답 생성 유도
       await postControl(controlUrl, {
         type: "add-message",
         triggerResponseEnabled: true,
         message: {
           role: "user",
           content:
-            "[System notice: Dongwoo has handed the call back to you. Continue helping politely on behalf of Dongwoo Go.]",
+            "[System instruction: You have just resumed the call for Dongwoo Go. Respond immediately and naturally to whatever the other person just said or asked, then continue completing the mission.]",
         },
       });
     }
