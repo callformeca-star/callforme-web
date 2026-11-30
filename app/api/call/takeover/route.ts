@@ -45,13 +45,9 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "add-message",
-          triggerResponseEnabled: true,
-          message: {
-            role: "system",
-            content:
-              "Dongwoo Go has finished speaking directly on the line and handed the call back to you. You are the personal phone assistant calling on behalf of Dongwoo Go in Richmond, BC. Speak out loud now to confirm you are back and continue assisting with the call while keeping responses concise (1-2 sentences) and never interrupting.",
-          },
+          type: "say",
+          message: "Thank you for waiting. Dongwoo Go has finished verifying his identity, and I am back on the line to finish his appointment request. How can we proceed?",
+          endCallAfterSpoken: false,
         }),
       });
     }
