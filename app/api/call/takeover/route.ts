@@ -20,6 +20,7 @@ async function ctl(url: string, body: Record<string, unknown>) {
 export async function POST(req: Request) {
   try {
     const { callId, action = "takeover" } = await req.json();
+    console.log("[takeover] action:", action, "callId:", callId); 
     if (!callId) return NextResponse.json({ ok: false, error: "callId is required" }, { status: 400 });
 
     const { data: callRow } = await supabase
