@@ -20,11 +20,11 @@ async function ctl(url: string, body: Record<string, unknown>) {
 export async function POST(req: Request) {
   try {
     const { callId, action = "takeover" } = await req.json();
-    console.log("[takeover] action:", action, "callId:", callId); 
+    console.log("[takeover] action:", action, "callId:", callId);
     if (!callId) return NextResponse.json({ ok: false, error: "callId is required" }, { status: 400 });
 
     const { data: callRow } = await supabase
-      .from("calls").select("vapi_call_id").eq("id", callId).single();
+      .from("calls").select("vapi_call_id, is_taken_over").eq("id", callId).single();
     if (!callRow?.vapi_call_id)
       return NextResponse.json({ ok: false, error: "Vapi call ID not found" }, { status: 404 });
 
@@ -36,10 +36,10 @@ export async function POST(req: Request) {
     if (vapiData?.status !== "in-progress" || !controlUrl)
       return NextResponse.json({ ok: false, error: "Call not active" }, { status: 400 });
 
-    const isTakeover = action === "takeover";
+    const isTakeover = !callRow.is_taken_over; // DB 상태 기준 토글 (프론트 action 무시)
+    console.log("[takeover] resolved:", isTakeover ? "TAKEOVER" : "RELEASE");
 
     if (isTakeover) {
-      // 1) 상황 주입 (응답 트리거 없음)
       await ctl(controlUrl, {
         type: "add-message",
         message: {
@@ -51,20 +51,16 @@ export async function POST(req: Request) {
         },
         triggerResponseEnabled: false,
       });
-      // 2) 상대방 안내 멘트
       await ctl(controlUrl, {
         type: "say",
         content: "One moment please, Dongwoo will speak with you directly.",
         interruptAssistantEnabled: true,
       });
-      await sleep(3500); // 멘트 재생 시간 확보 (실측 후 조정)
-      // 3) AI 음소거
+      await sleep(3500);
       await ctl(controlUrl, { type: "control", control: "mute-assistant" });
     } else {
-      // 1) 음소거 해제
       await ctl(controlUrl, { type: "control", control: "unmute-assistant" });
       await sleep(300);
-      // 2) 역할 재고정 (응답 트리거 없음)
       await ctl(controlUrl, {
         type: "add-message",
         message: {
@@ -76,7 +72,6 @@ export async function POST(req: Request) {
         },
         triggerResponseEnabled: false,
       });
-      // 3) 고정 복귀 멘트 (say, content 필드)
       await ctl(controlUrl, {
         type: "say",
         content: "Thank you. This is Dongwoo's assistant again. Shall we continue with the request?",
@@ -85,7 +80,7 @@ export async function POST(req: Request) {
     }
 
     await supabase.from("calls").update({ is_taken_over: isTakeover }).eq("id", callId);
-    return NextResponse.json({ ok: true, muted: isTakeover });
+    return NextResponse.json({ ok: true, muted: isTakeover, isTakenOver: isTakeover });
   } catch (err: unknown) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "Takeover error" },
