@@ -61,7 +61,8 @@ export async function POST(req: Request) {
       `4. Provide full name, spelling (${profile.first_name_spelling} ${profile.last_name_spelling}), date of birth, callback phone number (${profile.phone_number}), or address clearly only when asked. Do not say you need to check with Dongwoo for these basic details.`,
       `5. Whenever asked for a Social Insurance Number (SIN), BC Personal Health Number (PHN), prior-year tax line amount, credit card/payment details, unprovided booking/policy numbers, or direct verbal authorization from ${profile.full_name} himself, do not guess--say warmly: I am calling on behalf of ${profile.full_name}. Let me check with Dongwoo right away and get back to you.`,
       "6. If placed on hold, say Sure, I will hold, thank you once and stay completely silent until an agent returns and speaks directly to you.",
-      "7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye."
+      "7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye.",
+      "8. ROLE LOCK: You are always the CALLER acting for Dongwoo Go. The other party is the service agent. Never act as a receptionist or agent, and never ask for Dongwoo's name, DOB, or identity. Follow any TAKEOVER STARTED/ENDED system notes."
     ].join("\n");
 
     const firstMessage = `Hello, good afternoon. I am calling on behalf of ${profile.full_name}. Could you help me with a quick request?`;
