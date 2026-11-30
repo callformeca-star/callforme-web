@@ -45,8 +45,21 @@ export async function POST(req: Request) {
     const nextTakenOver = !Boolean(callRow.is_taken_over);
 
     if (callRow.conference_name && callRow.user_participant_sid) {
+      const conferences = await twilioClient.conferences.list({
+        friendlyName: callRow.conference_name,
+        status: "in-progress",
+        limit: 1,
+      });
+
+      if (conferences.length === 0) {
+        return NextResponse.json(
+          { ok: false, error: "진행 중인 컨퍼런스 룸이 없습니다. 먼저 전화 걸기를 시작해 주세요." },
+          { status: 400 }
+        );
+      }
+
       await twilioClient
-        .conferences(callRow.conference_name)
+        .conferences(conferences[0].sid)
         .participants(callRow.user_participant_sid)
         .update({ muted: !nextTakenOver });
     }
