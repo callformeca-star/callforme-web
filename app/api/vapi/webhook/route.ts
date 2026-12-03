@@ -155,6 +155,7 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
       return NextResponse.json({
         assistant: {
           firstMessage: `Hello, good afternoon. I am calling on behalf of ${fullName}. Could you help me with a quick request?`,
+          firstMessageMode: "assistant-waits-for-user",
           backgroundSound: "off",
           backgroundDenoisingEnabled: true,
           silenceTimeoutSeconds: 30,
@@ -173,6 +174,7 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           voice: {
             provider: "vapi",
             voiceId: "Emma",
+            model: "vapi-v2",
           },
           transcriber: {
             provider: "soniox",
