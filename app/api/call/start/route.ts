@@ -50,6 +50,11 @@ export async function POST(req: Request) {
     const appUrl =
       process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app";
 
+    await supabase
+      .from("calls")
+      .update({ status: "completed" })
+      .eq("status", "in-progress");
+
     const { data: callRecord, error: insertError } = await supabase
       .from("calls")
       .insert({

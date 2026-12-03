@@ -286,9 +286,12 @@ export default function HomePage() {
                   onChange={(e) => setScenarioType(e.target.value)}
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
                 >
-                  <option value="medical_booking">병원 예약</option>
+                  <option value="medical_booking">병원 예약 및 검진 문의</option>
                   <option value="reschedule_cancel">일정 변경 및 취소</option>
                   <option value="restaurant_booking">레스토랑 예약</option>
+                  <option value="cra_government">CRA 및 정부기관 문의</option>
+                  <option value="telecom_bank_insurance">통신사·은행·보험 문의</option>
+                  <option value="auto_home_service">자동차·수리·생활서비스</option>
                   <option value="general_inquiry">일반 문의 및 확인</option>
                 </select>
               </div>

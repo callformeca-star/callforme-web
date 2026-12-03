@@ -34,7 +34,9 @@ export async function POST(req: Request) {
 
     const { data: callRow, error: dbError } = await supabase
       .from("calls")
-      .select("id, vapi_call_id, vapi_control_url, conference_name, user_participant_sid, is_taken_over")
+      .select(
+        "id, vapi_call_id, vapi_control_url, conference_name, user_participant_sid, is_taken_over, target_name, mission_order"
+      )
       .eq("id", callId)
       .single();
 
@@ -100,8 +102,11 @@ export async function POST(req: Request) {
           type: "add-message",
           message: {
             role: "system",
-            content:
-              "TAKEOVER ENDED: Dongwoo has finished speaking. You are again Dongwoo's assistant on this call. The other party is the service agent. Do NOT ask anyone for Dongwoo's identity details. Continue the original task from where it stands.",
+            content: `TAKEOVER ENDED: Dongwoo has finished speaking. You are again Dongwoo's assistant on this call. The other party is the service agent at ${
+              callRow.target_name || "the recipient"
+            }. Original mission: ${
+              callRow.mission_order || "Continue the request."
+            } Wait patiently until the other person finishes speaking, do NOT ask anyone for Dongwoo's identity details, and continue naturally from where the conversation left off without restarting from the beginning.`,
           },
           triggerResponseEnabled: false,
         });
