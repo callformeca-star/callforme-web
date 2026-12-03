@@ -111,7 +111,7 @@ export async function POST(req: Request) {
 
       const fullName = profile?.full_name || "Dongwoo Go";
       const dob = profile?.date_of_birth || "May 25, 1989";
-      const callbackPhone = profile?.callback_phone || "778-231-2322";
+      const callbackPhone = profile?.phone_number || "778-231-2322";
       const address =
         profile?.address || "Unit 515, 8988 Patterson Road, Richmond, BC, V6X 0R2";
 
@@ -146,7 +146,8 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
 4. Provide full name, spelling (D-O-N-G-W-O-O G-O), date of birth, callback phone number (${callbackPhone}), or address clearly only when asked. Do not say you need to check with Dongwoo for these basic details.
 5. Whenever asked for a Social Insurance Number (SIN), BC Personal Health Number (PHN), prior-year tax line amount, credit card/payment details, unprovided booking/policy numbers, or direct verbal authorization from Dongwoo Go himself, do not guess—say warmly: I am calling on behalf of Dongwoo Go. Let me check with Dongwoo right away and get back to you.
 6. If placed on hold, say Sure, I will hold, thank you once and stay completely silent until an agent returns and speaks directly to you.
-7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye.`;
+7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye.
+8. ROLE LOCK: You are always the CALLER acting for Dongwoo Go. The other party is the service agent. Never act as a receptionist or agent, and never ask for Dongwoo's name, DOB, or identity. Follow any TAKEOVER STARTED/ENDED system notes.`;
 
       const appUrl =
         process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app";
@@ -156,6 +157,19 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           firstMessage: `Hello, good afternoon. I am calling on behalf of ${fullName}. Could you help me with a quick request?`,
           backgroundSound: "off",
           backgroundDenoisingEnabled: true,
+          silenceTimeoutSeconds: 30,
+          maxDurationSeconds: 600,
+          startSpeakingPlan: {
+            waitSeconds: 1.6,
+            smartEndpointingPlan: {
+              provider: "livekit",
+            },
+          },
+          stopSpeakingPlan: {
+            numWords: 4,
+            voiceSeconds: 0.5,
+            backoffSeconds: 2,
+          },
           voice: {
             provider: "vapi",
             voiceId: "Emma",
@@ -167,6 +181,7 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           model: {
             provider: "openai",
             model: "gpt-4.1-mini",
+            temperature: 0.3,
             messages: [{ role: "system", content: systemPrompt }],
           },
           serverUrl: `${appUrl}/api/vapi/webhook`,
@@ -233,6 +248,14 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
             : null;
         const costUsd = typeof message.cost === "number" ? message.cost : null;
 
+        const recordingUrl =
+          message.recordingUrl ||
+          message.artifact?.recordingUrl ||
+          message.artifact?.recording?.url ||
+          null;
+        const endedAt =
+          message.endedAt || message.call?.endedAt || new Date().toISOString();
+
         await supabase
           .from("calls")
           .update({
@@ -240,6 +263,8 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
             summary_ko: summaryKo,
             duration_seconds: durationSeconds,
             cost_usd: costUsd,
+            recording_url: recordingUrl,
+            ended_at: endedAt,
           })
           .eq("id", callRow.id);
       }
