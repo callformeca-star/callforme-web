@@ -174,7 +174,6 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           voice: {
             provider: "vapi",
             voiceId: "Emma",
-            model: "vapi-v2",
           },
           transcriber: {
             provider: "soniox",
