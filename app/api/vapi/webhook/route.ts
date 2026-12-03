@@ -1,205 +1,249 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import OpenAI from "openai";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+async function translateToKorean(text: string): Promise<string | null> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !text.trim()) return null;
 
-async function translateToKorean(text: string): Promise<string> {
   try {
-    if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.includes("...")) {
-      return "";
-    }
-    const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        {
-          role: "system",
-          content:
-            "Translate the following phone conversation line into natural, polite Korean. Output only the Korean translation.",
-        },
-        { role: "user", content: text },
-      ],
-      temperature: 0.2,
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        temperature: 0.2,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Translate the following English phone conversation line into natural Korean. Output only the Korean translation.",
+          },
+          { role: "user", content: text },
+        ],
+      }),
     });
-    return completion.choices[0]?.message?.content?.trim() ?? "";
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || null;
   } catch {
-    return "";
+    return null;
   }
 }
 
-async function summarizeCallKorean(transcript: string): Promise<string> {
+async function summarizeCallKorean(transcript: string): Promise<string | null> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey || !transcript.trim()) return null;
+
   try {
-    if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.includes("...")) {
-      return "통화 종료 (OpenAI 요약 키 확인 필요)";
-    }
-    const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        {
-          role: "system",
-          content:
-            "다음 영문 전화 통화 기록을 바탕으로 한국어로 핵심 결과를 3~4줄로 간결하게 요약하세요. 확정된 날짜/시간, 비용/수수료, 접수번호(Reference Number), 그리고 동우 님이 추가로 확인해야 할 사항이 있다면 명확히 적으세요.",
-        },
-        { role: "user", content: transcript },
-      ],
-      temperature: 0.3,
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4.1-mini",
+        temperature: 0.2,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Summarize this phone call clearly in Korean using concise bullet points covering the purpose, key outcomes, confirmed dates/numbers, and next steps.",
+          },
+          { role: "user", content: transcript },
+        ],
+      }),
     });
-    return completion.choices[0]?.message?.content?.trim() ?? "";
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || null;
   } catch {
-    return "";
+    return null;
   }
+}
+
+async function findCallRow(vapiCallId?: string) {
+  if (vapiCallId) {
+    const { data } = await supabase
+      .from("calls")
+      .select("*")
+      .eq("vapi_call_id", vapiCallId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (data) return data;
+  }
+
+  const { data: active } = await supabase
+    .from("calls")
+    .select("*")
+    .eq("status", "in-progress")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return active || null;
 }
 
 export async function POST(req: Request) {
   try {
     const payload = await req.json();
-    const message = payload.message ?? payload;
+    const message = payload?.message || {};
     const type = message.type;
+    const vapiCallId: string | undefined = message?.call?.id;
+    const controlUrl: string | undefined = message?.call?.monitor?.controlUrl;
 
     if (type === "assistant-request") {
+      const activeCall = await findCallRow(vapiCallId);
       const { data: profile } = await supabase
         .from("profiles")
         .select("*")
         .limit(1)
-        .single();
+        .maybeSingle();
 
-      const { data: activeCall } = await supabase
-        .from("calls")
-        .select("*")
-        .eq("status", "in-progress")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .single();
-
-      const fullName = profile?.full_name ?? "Dongwoo Go";
-      const firstSpell = profile?.first_name_spelling ?? "D-O-N-G-W-O-O";
-      const lastSpell = profile?.last_name_spelling ?? "G-O";
-      const dob = profile?.date_of_birth ?? "May 25, 1989";
-      const phone = profile?.phone_number ?? "778-231-2322";
+      const fullName = profile?.full_name || "Dongwoo Go";
+      const dob = profile?.date_of_birth || "May 25, 1989";
+      const callbackPhone = profile?.callback_phone || "778-231-2322";
       const address =
-        profile?.address ??
-        "Unit 515, 8988 Patterson Road, Richmond, BC, V6X 0R2";
-      const craCode = profile?.extra_notes?.cra_security_code ?? "00755";
+        profile?.address || "Unit 515, 8988 Patterson Road, Richmond, BC, V6X 0R2";
+
+      if (activeCall && (vapiCallId || controlUrl)) {
+        await supabase
+          .from("calls")
+          .update({
+            ...(vapiCallId ? { vapi_call_id: vapiCallId } : {}),
+            ...(controlUrl ? { vapi_control_url: controlUrl } : {}),
+          })
+          .eq("id", activeCall.id);
+      }
 
       const systemPrompt = `You are a warm, calm, and polite personal phone assistant calling on behalf of ${fullName} in Richmond, BC.
 
 [Primary Goal & Mission Order]
-Scenario: ${activeCall?.scenario_type ?? "general"}
-Target: ${activeCall?.target_name || "the recipient"}
-Task: ${activeCall?.mission_order ?? "Assist politely with the request."}
+Scenario: ${activeCall?.scenario_type || "general_inquiry"}
+Target: ${activeCall?.target_name || "Recipient"}
+Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
 
 [Client Information]
-- Full Name: ${fullName} (spelled ${firstSpell} for first name, ${lastSpell} for last name)
+- Full Name: ${fullName} (spelled D-O-N-G-W-O-O for first name, G-O for last name)
 - Date of Birth: ${dob}
-- Callback Phone Number: ${phone}
+- Callback Phone Number: ${callbackPhone}
 - Address: ${address}
-- Pre-configured CRA Login Security Code: ${craCode} (read digit by digit as zero-zero-seven-five-five only when asked by CRA for the login security code)
+- Pre-configured CRA Login Security Code: 00755 (read digit by digit as zero-zero-seven-five-five only when asked by CRA for the login security code)
 
 [Conversation & Safety Rules]
 1. Wait patiently until the other person finishes their complete sentence and thought—even if they pause between words or phrases—before responding. Never interrupt or talk over them.
 2. Speak in a warm, friendly, conversational tone using short, natural sentences (1 to 2 sentences at a time).
-3. If the other person makes brief small talk (such as asking about the weather or how your day is going), respond warmly and briefly in one short sentence before gently returning to the task.
-4. Provide full name, spelling (${firstSpell} ${lastSpell}), date of birth, callback phone number (${phone}), or address clearly only when asked. Do not say you need to check with Dongwoo for these basic details.
-5. Whenever asked for a Social Insurance Number (SIN), BC Personal Health Number (PHN), prior-year tax line amount, credit card/payment details, unprovided booking/policy numbers, or direct verbal authorization from ${fullName} himself, do not guess—say warmly: I am calling on behalf of ${fullName}. Let me check with Dongwoo right away and get back to you.
+3. If the other person makes brief small talk, respond warmly and briefly in one short sentence before gently returning to the task.
+4. Provide full name, spelling (D-O-N-G-W-O-O G-O), date of birth, callback phone number (${callbackPhone}), or address clearly only when asked. Do not say you need to check with Dongwoo for these basic details.
+5. Whenever asked for a Social Insurance Number (SIN), BC Personal Health Number (PHN), prior-year tax line amount, credit card/payment details, unprovided booking/policy numbers, or direct verbal authorization from Dongwoo Go himself, do not guess—say warmly: I am calling on behalf of Dongwoo Go. Let me check with Dongwoo right away and get back to you.
 6. If placed on hold, say Sure, I will hold, thank you once and stay completely silent until an agent returns and speaks directly to you.
-7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye.
-8. ROLE LOCK: You are always the CALLER acting for Dongwoo Go. The other party is the service agent. Never act as a receptionist or agent, and never ask for Dongwoo's name, DOB, or identity. Follow any TAKEOVER STARTED/ENDED system notes.`;
+7. Before ending, repeat back any confirmed date/time, fee, instructions, or reference number to verify accuracy, ask if that is correct, and wait for their confirmation before saying thank you and goodbye.`;
+
+      const appUrl =
+        process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app";
 
       return NextResponse.json({
         assistant: {
           firstMessage: `Hello, good afternoon. I am calling on behalf of ${fullName}. Could you help me with a quick request?`,
+          backgroundSound: "off",
+          backgroundDenoisingEnabled: true,
+          voice: {
+            provider: "vapi",
+            voiceId: "Emma",
+          },
+          transcriber: {
+            provider: "soniox",
+            model: "stt-rt-v6",
+          },
           model: {
             provider: "openai",
             model: "gpt-4.1-mini",
             messages: [{ role: "system", content: systemPrompt }],
           },
+          serverUrl: `${appUrl}/api/vapi/webhook`,
+          serverMessages: [
+            "status-update",
+            "transcript",
+            "end-of-call-report",
+          ],
         },
       });
     }
 
-    const vapiCallId = message.call?.id;
-    const controlUrl = message.call?.monitor?.controlUrl;
-
-    if (type === "status-update" && message.status === "in-progress" && vapiCallId) {
-      const { data: activeCall } = await supabase
-        .from("calls")
-        .select("id")
-        .eq("status", "in-progress")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .single();
-
-      if (activeCall) {
-        await supabase
-          .from("calls")
-          .update({
-            vapi_call_id: vapiCallId,
-            ...(controlUrl ? { vapi_control_url: controlUrl } : {}),
-          })
-          .eq("id", activeCall.id);
+    if (type === "status-update") {
+      const callRow = await findCallRow(vapiCallId);
+      if (callRow) {
+        const updates: Record<string, unknown> = {};
+        if (vapiCallId && !callRow.vapi_call_id) updates.vapi_call_id = vapiCallId;
+        if (controlUrl && !callRow.vapi_control_url) updates.vapi_control_url = controlUrl;
+        if (message.status === "ended") updates.status = "completed";
+        if (Object.keys(updates).length > 0) {
+          await supabase.from("calls").update(updates).eq("id", callRow.id);
+        }
       }
       return NextResponse.json({ ok: true });
     }
 
-    if (!vapiCallId) {
-      return NextResponse.json({ ok: true, ignored: "No call id" });
-    }
+    if (type === "transcript") {
+      if (message.transcriptType === "final" && message.transcript) {
+        const callRow = await findCallRow(vapiCallId);
+        if (callRow) {
+          const role = message.role;
+          const speaker =
+            role === "assistant"
+              ? "ai"
+              : callRow.is_taken_over
+              ? "user"
+              : "remote";
+          const translationKo = await translateToKorean(message.transcript);
 
-    const { data: callRow } = await supabase
-      .from("calls")
-      .select("id, is_taken_over")
-      .eq("vapi_call_id", vapiCallId)
-      .single();
-
-    if (!callRow) {
-      return NextResponse.json({ ok: true, ignored: "Call not tracked in DB" });
-    }
-
-    if (type === "transcript" && message.transcriptType === "final") {
-      const speaker =
-        message.role === "assistant"
-          ? "ai"
-          : callRow.is_taken_over
-          ? "user"
-          : "remote";
-      const transcriptEn = message.transcript ?? "";
-      if (transcriptEn.trim()) {
-        const translationKo = await translateToKorean(transcriptEn);
-        await supabase.from("call_messages").insert({
-          call_id: callRow.id,
-          speaker,
-          transcript_en: transcriptEn,
-          translation_ko: translationKo,
-        });
+          await supabase.from("call_messages").insert({
+            call_id: callRow.id,
+            speaker,
+            transcript_en: message.transcript,
+            translation_ko: translationKo,
+          });
+        }
       }
+      return NextResponse.json({ ok: true });
     }
 
     if (type === "end-of-call-report") {
-      const fullTranscript =
-        message.transcript || message.artifact?.transcript || "";
-      const summaryKo = fullTranscript
-        ? await summarizeCallKorean(fullTranscript)
-        : "대화 기록 없음";
+      const callRow = await findCallRow(vapiCallId);
+      if (callRow) {
+        const transcriptText =
+          message.transcript || message?.artifact?.transcript || "";
+        const summaryKo =
+          (await summarizeCallKorean(transcriptText)) ||
+          message.summary ||
+          "통화가 종료되었습니다.";
 
-      await supabase
-        .from("calls")
-        .update({
-          status: "completed",
-          summary_ko: summaryKo,
-          duration_seconds: Math.round(message.durationSeconds ?? 0),
-          cost_usd: message.cost ?? null,
-          recording_url:
-            message.recordingUrl || message.artifact?.recordingUrl || null,
-          ended_at: new Date().toISOString(),
-        })
-        .eq("id", callRow.id);
+        const durationSeconds =
+          typeof message.durationSeconds === "number"
+            ? Math.round(message.durationSeconds)
+            : null;
+        const costUsd = typeof message.cost === "number" ? message.cost : null;
+
+        await supabase
+          .from("calls")
+          .update({
+            status: "completed",
+            summary_ko: summaryKo,
+            duration_seconds: durationSeconds,
+            cost_usd: costUsd,
+          })
+          .eq("id", callRow.id);
+      }
+      return NextResponse.json({ ok: true });
     }
 
     return NextResponse.json({ ok: true });

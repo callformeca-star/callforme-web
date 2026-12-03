@@ -54,26 +54,28 @@ export default function HomePage() {
   const activeConnectionRef = useRef<Call | null>(null);
 
   async function loadCalls() {
-    const { data } = await supabase
-      .from("calls")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(20);
-
-    if (data && data.length > 0) {
-      setCalls(data);
-      setSelectedCallId((prev) => prev ?? data[0].id);
+    try {
+      const res = await fetch("/api/calls", { cache: "no-store" });
+      const json = await res.json();
+      if (json.ok && Array.isArray(json.calls) && json.calls.length > 0) {
+        setCalls(json.calls);
+        setSelectedCallId((prev) => prev ?? json.calls[0].id);
+      }
+    } catch {
+      // ignore fetch error
     }
   }
 
   async function loadMessages(callId: string) {
-    const { data } = await supabase
-      .from("call_messages")
-      .select("*")
-      .eq("call_id", callId)
-      .order("created_at", { ascending: true });
-
-    setMessages((data as CallMessage[]) ?? []);
+    try {
+      const res = await fetch(`/api/calls?callId=${callId}`, { cache: "no-store" });
+      const json = await res.json();
+      if (json.ok && Array.isArray(json.messages)) {
+        setMessages(json.messages as CallMessage[]);
+      }
+    } catch {
+      // ignore fetch error
+    }
   }
 
   async function joinBrowserConference(callId: string) {
@@ -145,20 +147,22 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!selectedCallId) return;
-    loadMessages(selectedCallId);
+    const currentCallId = selectedCallId;
 
-    const found = calls.find((c) => c.id === selectedCallId);
+    loadMessages(currentCallId);
+
+    const found = calls.find((c) => c.id === currentCallId);
     setIsTakenOver(Boolean(found?.is_taken_over));
 
     const msgChannel = supabase
-      .channel("messages-" + selectedCallId)
+      .channel("messages-" + currentCallId)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "call_messages",
-          filter: "call_id=eq." + selectedCallId,
+          filter: "call_id=eq." + currentCallId,
         },
         (payload) => {
           setMessages((prev) => [...prev, payload.new as CallMessage]);
@@ -166,7 +170,13 @@ export default function HomePage() {
       )
       .subscribe();
 
+    const timer = setInterval(() => {
+      loadMessages(currentCallId);
+      loadCalls();
+    }, 3000);
+
     return () => {
+      clearInterval(timer);
       supabase.removeChannel(msgChannel);
     };
   }, [selectedCallId, calls]);
