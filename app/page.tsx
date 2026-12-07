@@ -34,6 +34,26 @@ interface CallMessage {
   created_at: string;
 }
 
+interface FeedbackRecord {
+  id: string;
+  call_id: string | null;
+  tester_name: string;
+  outcome: string;
+  issue_tags: string[] | null;
+  comment: string;
+  created_at: string;
+}
+
+const ISSUE_TAGS = [
+  { id: "TIMING_INTERRUPT", label: "TIMING_INTERRUPT(말 끊김·끼어들기)" },
+  { id: "INFO_ACCURACY", label: "INFO_ACCURACY(이름·철자·날짜 오류)" },
+  { id: "GUARDRAIL_ESCALATION", label: "GUARDRAIL_ESCALATION(본인 확인·개입 필요)" },
+  { id: "STT_TTS_QUALITY", label: "STT_TTS_QUALITY(음성 인식·억양 지연)" },
+  { id: "SCENARIO_FLOW", label: "SCENARIO_FLOW(대화 흐름·마무리 아쉬움)" },
+];
+
+const OUTCOMES = ["성공", "부분 성공", "실패"] as const;
+
 export default function HomePage() {
   const [scenarioType, setScenarioType] = useState("medical_booking");
   const [targetName, setTargetName] = useState("");
