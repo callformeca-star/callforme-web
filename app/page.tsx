@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Device, Call } from "@twilio/voice-sdk";
+import FeedbackCard from "./components/FeedbackCard";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -513,6 +514,7 @@ export default function HomePage() {
                 <p className="text-sm text-slate-500">선택된 통화가 없습니다.</p>
               )}
             </div>
+            <FeedbackCard callId={selectedCallId} />
           </section>
         </div>
       </div>
