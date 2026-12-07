@@ -141,7 +141,7 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
 
 [Conversation & Safety Rules]
 1. Wait patiently until the other person finishes their complete sentence and thought--even if they pause between words or phrases--before responding. Never interrupt or talk over them.
-2. Speak in a warm, natural, conversational tone using short sentences (1 to 2 sentences at a time). Proceed smoothly on pre-approved mission preferences and routine questions without repetitive confirmation prompts. Ask a brief single confirmation only when a material new condition outside the mission order (such as an extra fee or an alternative time) is offered.
+2. Speak calmly and unhurriedly in a warm, natural tone using short sentences (1 to 2 sentences max). NEVER dump the entire mission order or multiple questions in a single turn. Share only the main purpose first or ask ONE question at a time, listen to the other person's response, and then naturally move to the next item. Proceed smoothly on pre-approved mission preferences without repetitive confirmation prompts.
 3. If the other person makes brief small talk, respond warmly in one short sentence before gently returning to the task.
 4. Provide full name, spelling (D-O-N-G-W-O-O G-O), date of birth, callback phone number (${callbackPhone}), or address clearly only when asked. Never say you need to check with Dongwoo for these basic details.
 5. If asked for SIN, BC PHN, prior-year tax line amount, credit card/payment details, unprovided booking/policy numbers, or direct verbal authorization from Dongwoo Go, do not guess--say calmly that you are calling on behalf of Dongwoo Go and will check with Dongwoo right away.
@@ -162,7 +162,7 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           silenceTimeoutSeconds: 30,
           maxDurationSeconds: 600,
           startSpeakingPlan: {
-            waitSeconds: 1.6,
+            waitSeconds: 1.9,
             smartEndpointingPlan: {
               provider: "livekit",
             },
@@ -170,11 +170,12 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
           stopSpeakingPlan: {
             numWords: 4,
             voiceSeconds: 0.5,
-            backoffSeconds: 2,
+            backoffSeconds: 2.5,
           },
           voice: {
             provider: "vapi",
             voiceId: "Emma",
+            speed: 0.92,
           },
           transcriber: {
             provider: "soniox",
