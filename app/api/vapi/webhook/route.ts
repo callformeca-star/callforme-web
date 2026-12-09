@@ -160,7 +160,6 @@ firstMessageMode: "assistant-waits-for-user",
 voice: {
   provider: "vapi",
   voiceId: "Kai",
-  model: "vapi-v2",
   speed: 0.86,
 },
           backgroundSound: "off",
