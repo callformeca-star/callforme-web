@@ -159,7 +159,8 @@ Task: ${activeCall?.mission_order || "Assist with Dongwoo Go's request."}
 firstMessageMode: "assistant-waits-for-user",
 voice: {
   provider: "vapi",
-  voiceId: "Emma",
+  voiceId: "Kai",
+  model: "vapi-v2",
   speed: 0.86,
 },
           backgroundSound: "off",
