@@ -245,6 +245,33 @@ export default function HomePage() {
   }
 
   async function handleToggleTakeover() {
+    const [endingCall, setEndingCall] = useState(false);
+
+  async function handleEndCall() {
+    if (!selectedCallId) return;
+    setEndingCall(true);
+    setErrorMsg("");
+    setStatusNotice("");
+    try {
+      const res = await fetch("/api/call/end", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId: selectedCallId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrorMsg(data.error || "통화 종료 처리에 실패했습니다.");
+      } else {
+        setIsTakenOver(false);
+        setStatusNotice("통화가 종료되었습니다. AI 복귀 멘트 없이 마무리되었습니다.");
+        await loadCalls();
+      }
+    } catch {
+      setErrorMsg("네트워크 오류가 발생했습니다.");
+    } finally {
+      setEndingCall(false);
+    }
+  }
     if (!selectedCallId) return;
     setErrorMsg("");
     setTakeoverLoading(true);
@@ -278,7 +305,37 @@ export default function HomePage() {
   }
 
   const selectedCall = calls.find((c) => c.id === selectedCallId) ?? null;
+  const [endingCall, setEndingCall] = useState(false);
 
+  async function handleEndCall() {
+    if (!selectedCallId) return;
+    setEndingCall(true);
+    setErrorMsg("");
+    setStatusNotice("");
+    try {
+      const res = await fetch("/api/call/end", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId: selectedCallId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrorMsg(data.error || "통화 종료 처리에 실패했습니다.");
+      } else {
+        if (activeConnectionRef.current) {
+          activeConnectionRef.current.disconnect();
+          activeConnectionRef.current = null;
+        }
+        setIsTakenOver(false);
+        setStatusNotice("통화가 종료되었습니다. AI 복귀 멘트 없이 마무리되었습니다.");
+        await loadCalls();
+      }
+    } catch {
+      setErrorMsg("네트워크 오류가 발생했습니다.");
+    } finally {
+      setEndingCall(false);
+    }
+  }
   function renderSpeakerLabel(speaker: CallMessage["speaker"]) {
     if (speaker === "ai") return "AI 비서";
     if (speaker === "user") return "본인 (Dongwoo Go)";
@@ -413,6 +470,14 @@ export default function HomePage() {
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
+                <button
+    type="button"
+    disabled={endingCall}
+    onClick={handleEndCall}
+    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white transition"
+  >
+    {endingCall ? "종료 중..." : "통화 종료"}
+  </button>
                   <h2 className="text-lg font-semibold">실시간 영문·한글 자막</h2>
                   <span className="text-xs text-slate-400">
                     {selectedCall ? "상태: " + selectedCall.status : "통화를 선택하세요"}
