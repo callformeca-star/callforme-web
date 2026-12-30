@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
+import {
+  getClientName,
+  takeoverEndedNote,
+  takeoverReturnLine,
+  takeoverStartedNote,
+  type ProfileSnapshot,
+} from "../../../lib/assistant";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -35,7 +42,7 @@ export async function POST(req: Request) {
     const { data: callRow, error: dbError } = await supabase
       .from("calls")
       .select(
-        "id, vapi_call_id, vapi_control_url, conference_name, user_participant_sid, is_taken_over, target_name, mission_order"
+        "id, vapi_call_id, vapi_control_url, conference_name, user_participant_sid, is_taken_over, mission_order, profile_snapshot"
       )
       .eq("id", callId)
       .single();
@@ -43,6 +50,10 @@ export async function POST(req: Request) {
     if (dbError || !callRow) {
       return NextResponse.json({ ok: false, error: "Call not found" }, { status: 404 });
     }
+
+    const { fullName, firstName } = getClientName(
+      callRow.profile_snapshot as ProfileSnapshot | null
+    );
 
     const nextTakenOver = !Boolean(callRow.is_taken_over);
 
@@ -83,14 +94,13 @@ export async function POST(req: Request) {
           type: "add-message",
           message: {
             role: "system",
-            content:
-              "TAKEOVER STARTED: Dongwoo Go himself is now speaking directly with the agent. Until told otherwise, do not respond. You remain Dongwoo's assistant, never the agent.",
+            content: takeoverStartedNote(fullName, firstName),
           },
           triggerResponseEnabled: false,
         });
         await ctl(controlUrl, {
           type: "say",
-          content: "One moment please, Dongwoo will speak with you directly.",
+          content: `One moment please, ${firstName} will speak with you directly.`,
           interruptAssistantEnabled: true,
         });
         await sleep(3500);
@@ -102,18 +112,13 @@ export async function POST(req: Request) {
           type: "add-message",
           message: {
             role: "system",
-            content: `TAKEOVER ENDED: Dongwoo has finished speaking. You are again Dongwoo's assistant on this call. The other party is the service agent at ${
-              callRow.target_name || "the recipient"
-            }. Original mission: ${
-              callRow.mission_order || "Continue the request."
-            } Wait patiently until the other person finishes speaking, do NOT ask anyone for Dongwoo's identity details, and continue naturally from where the conversation left off without restarting from the beginning.`,
+            content: takeoverEndedNote(firstName, callRow.mission_order),
           },
           triggerResponseEnabled: false,
         });
         await ctl(controlUrl, {
           type: "say",
-          content:
-            "Thank you. This is Dongwoo's assistant again. Shall we continue with the request?",
+          content: takeoverReturnLine(firstName),
           interruptAssistantEnabled: true,
         });
       }
