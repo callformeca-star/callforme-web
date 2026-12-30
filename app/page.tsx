@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import { Device, Call } from "@twilio/voice-sdk";
+import CallSteps from "./components/CallSteps";
 import FeedbackCard from "./components/FeedbackCard";
+import MissionHelper from "./components/MissionHelper";
+import ScenarioIcon from "./components/ScenarioIcon";
+import { addHintLine, dropEmptyLines, getScenario, SCENARIOS, type MissionHint } from "./lib/missionHints";
 import { spellingFromName } from "./lib/spelling";
 
 const supabase = createClient(
@@ -99,6 +104,12 @@ function toProfile(raw: Partial<Record<keyof TesterProfile, string | null>>): Te
   };
 }
 
+function formatDuration(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const rest = Math.round(seconds % 60);
+  return m > 0 ? `${m}분 ${rest}초` : `${rest}초`;
+}
+
 export default function HomePage() {
   const [scenarioType, setScenarioType] = useState("medical_booking");
   const [targetName, setTargetName] = useState("");
@@ -106,6 +117,8 @@ export default function HomePage() {
   const [missionOrder, setMissionOrder] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [takeoverLoading, setTakeoverLoading] = useState(false);
+  // 발신 양식의 오류와 통화 중 오류는 보이는 자리가 달라 따로 둔다.
+  const [formError, setFormError] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
 
@@ -126,6 +139,8 @@ export default function HomePage() {
 
   const deviceRef = useRef<Device | null>(null);
   const activeConnectionRef = useRef<Call | null>(null);
+  const missionRef = useRef<HTMLTextAreaElement | null>(null);
+  const captionsRef = useRef<HTMLDivElement | null>(null);
 
   async function loadProfile() {
     if (!testerKey) return;
@@ -176,7 +191,7 @@ export default function HomePage() {
       setSavedProfile(saved);
       setProfileForm(saved);
       setProfileEditing(false);
-      setErrorMsg("");
+      setFormError("");
     } catch {
       setProfileError("네트워크 오류가 발생했습니다.");
     } finally {
@@ -325,24 +340,44 @@ export default function HomePage() {
     };
   }, [selectedCallId, calls]);
 
+  const scenario = getScenario(scenarioType);
+
+  function handlePickHint(hint: MissionHint) {
+    const next = addHintLine(missionOrder, hint);
+    // 누른 그 순간에 입력창을 선택해야 아이폰에서도 키보드가 바로 올라온다.
+    flushSync(() => setMissionOrder(next.text));
+    const box = missionRef.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(next.caret, next.caret);
+  }
+
+  // 새 자막이 오면 마지막 줄이 보이게 한다.
+  useEffect(() => {
+    const box = captionsRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [selectedCallId, messages.length]);
+
   async function handleStartCall(e: React.FormEvent) {
     e.preventDefault();
+    setFormError("");
     setErrorMsg("");
     setStatusNotice("");
     setIsTakenOver(false);
 
-    if (!targetPhone.trim() || !missionOrder.trim()) {
-      setErrorMsg("수신 전화번호와 요청 내용을 입력해 주세요.");
+    const mission = dropEmptyLines(missionOrder, scenario);
+    if (!targetPhone.trim() || !mission) {
+      setFormError("수신 전화번호와 요청 내용을 입력해 주세요.");
       return;
     }
 
     // 프로필 없이 발신하면 서버가 기본 프로필(다른 사람 정보)로 통화하므로 막는다.
     if (!testerKey || !savedProfile) {
-      setErrorMsg("먼저 내 프로필을 저장해 주세요. AI가 이 이름으로 전화합니다.");
+      setFormError("먼저 내 프로필을 저장해 주세요. AI가 이 이름으로 전화합니다.");
       return;
     }
     if (profileEditing) {
-      setErrorMsg("수정 중인 프로필을 저장하거나 취소한 뒤 발신해 주세요.");
+      setFormError("수정 중인 프로필을 저장하거나 취소한 뒤 발신해 주세요.");
       return;
     }
 
@@ -356,12 +391,12 @@ export default function HomePage() {
           scenarioType,
           targetName: targetName.trim(),
           targetPhone: targetPhone.trim(),
-          missionOrder: missionOrder.trim(),
+          missionOrder: mission,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "발신 요청에 실패했습니다.");
+        setFormError(data.error || "발신 요청에 실패했습니다.");
       } else {
         setMissionOrder("");
         const newCallId = data.call?.id;
@@ -372,7 +407,7 @@ export default function HomePage() {
         await loadCalls();
       }
     } catch {
-      setErrorMsg("네트워크 오류가 발생했습니다.");
+      setFormError("네트워크 오류가 발생했습니다.");
     } finally {
       setSubmitting(false);
     }
@@ -449,413 +484,465 @@ export default function HomePage() {
       setEndingCall(false);
     }
   }
+
   function renderSpeakerLabel(speaker: CallMessage["speaker"]) {
     if (speaker === "ai") return "AI 비서";
     if (speaker === "user") return savedProfile ? `본인 (${savedProfile.full_name})` : "본인";
     return "상대방";
   }
 
-  return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">CallForMe 대시보드</h1>
-            <p className="text-sm text-slate-400">
-              3자 컨퍼런스 통화 · 실시간 영한 자막 · 브라우저 직접 개입 및 AI 복귀
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              {browserJoined ? "브라우저 음성 연결됨" : "브라우저 음성 대기"}
-            </span>
-            <span
-              className={
-                "text-xs px-3 py-1 rounded-full border " +
-                (savedProfile
-                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-300 border-amber-500/30")
-              }
-            >
-              {savedProfile ? `${savedProfile.full_name} 프로필 연동됨` : "프로필 등록 필요"}
-            </span>
-          </div>
-        </header>
+  const inProgress = selectedCall?.status === "in-progress";
+  const callStep = inProgress
+    ? messages.some((m) => m.call_id === selectedCallId)
+      ? 1
+      : 0
+    : selectedCall?.summary_ko
+      ? 4
+      : 3;
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="space-y-3 pb-4 border-b border-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold">내 프로필</h2>
+  return (
+    <main className="min-h-screen pb-16">
+      <div className="bg-sun-200 pb-24">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <header className="flex items-center justify-between gap-3 py-4">
+            <p className="flex shrink-0 items-center gap-2 whitespace-nowrap text-lg font-extrabold tracking-tight">
+              <svg viewBox="0 0 32 32" className="size-8" aria-hidden="true">
+                <path
+                  d="M6 3h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H15l-7 6v-6H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"
+                  fill="var(--color-coral)"
+                />
+                <path d="M10 11v5M16 8.5v10M22 11v5" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+              </svg>
+              CallForMe
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2 text-sm font-semibold">
+              {browserJoined && (
+                <span className="rounded-full bg-leaf px-3 py-1 text-white">통화 소리 연결됨</span>
+              )}
+              <span className="rounded-full bg-white px-3 py-1">
+                {savedProfile ? `${savedProfile.full_name} 이름으로 전화해요` : "프로필 등록 필요"}
+              </span>
+            </div>
+          </header>
+          <h1 className="pt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
+            한국어로 부탁하세요.
+            <br className="sm:hidden" /> 영어 전화는 AI가 할게요.
+          </h1>
+        </div>
+      </div>
+
+      <div className="mx-auto -mt-16 grid max-w-6xl grid-cols-1 gap-5 px-4 sm:px-6 lg:grid-cols-12">
+        <section className="space-y-5 lg:col-span-5">
+          <div className="card">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold">내 프로필</h2>
                 {savedProfile && !profileEditing && (
-                  <button
-                    type="button"
-                    onClick={() => setProfileEditing(true)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700"
-                  >
-                    수정
-                  </button>
+                  <p className="text-sm text-soft">
+                    {[savedProfile.full_name, savedProfile.phone_number].filter(Boolean).join(" · ")}
+                  </p>
                 )}
               </div>
-
-              {!profileLoaded && !profileError && (
-                <p className="text-xs text-slate-500">프로필을 불러오는 중...</p>
-              )}
-
               {savedProfile && !profileEditing && (
-                <p className="text-sm text-slate-300">
-                  {[savedProfile.full_name, savedProfile.phone_number].filter(Boolean).join(" · ")}
-                </p>
-              )}
-
-              {profileLoaded && profileEditing && (
-                <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <p className="text-xs text-slate-400 sm:col-span-2">
-                    AI가 이 정보로 본인을 대신해 통화합니다. SIN, PHN, 카드 번호는 입력하지 마세요.
-                  </p>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="profile-full_name" className="block text-xs text-slate-400 mb-1">
-                      영문 성명 (이름 성 순서)
-                    </label>
-                    <input
-                      id="profile-full_name"
-                      type="text"
-                      value={profileForm.full_name}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, full_name: e.target.value, ...spellingFromName(e.target.value) })
-                      }
-                      placeholder="예: Minho Kim"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="profile-first_name_spelling" className="block text-xs text-slate-400 mb-1">
-                      이름 철자 (자동)
-                    </label>
-                    <input
-                      id="profile-first_name_spelling"
-                      type="text"
-                      value={profileForm.first_name_spelling}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, first_name_spelling: e.target.value })
-                      }
-                      placeholder="M-I-N-H-O"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="profile-last_name_spelling" className="block text-xs text-slate-400 mb-1">
-                      성 철자 (자동)
-                    </label>
-                    <input
-                      id="profile-last_name_spelling"
-                      type="text"
-                      value={profileForm.last_name_spelling}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, last_name_spelling: e.target.value })
-                      }
-                      placeholder="K-I-M"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="profile-date_of_birth" className="block text-xs text-slate-400 mb-1">
-                      생년월일
-                    </label>
-                    <input
-                      id="profile-date_of_birth"
-                      type="text"
-                      value={profileForm.date_of_birth}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, date_of_birth: e.target.value })
-                      }
-                      placeholder="예: March 3, 1990"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="profile-phone_number" className="block text-xs text-slate-400 mb-1">
-                      연락받을 전화번호
-                    </label>
-                    <input
-                      id="profile-phone_number"
-                      type="text"
-                      value={profileForm.phone_number}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, phone_number: e.target.value })
-                      }
-                      placeholder="예: 604-555-0123"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="profile-address" className="block text-xs text-slate-400 mb-1">
-                      주소
-                    </label>
-                    <input
-                      id="profile-address"
-                      type="text"
-                      value={profileForm.address}
-                      onChange={(e) =>
-                        setProfileForm({ ...profileForm, address: e.target.value })
-                      }
-                      placeholder="예: 123 Main Street, Richmond, BC"
-                      className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                    />
-                  </div>
-                  <div className="flex gap-2 sm:col-span-2">
-                    <button
-                      type="submit"
-                      disabled={profileSaving}
-                      className="flex-1 py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-medium text-sm transition"
-                    >
-                      {profileSaving ? "저장 중..." : "프로필 저장"}
-                    </button>
-                    {savedProfile && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileForm(savedProfile);
-                          setProfileEditing(false);
-                          setProfileError("");
-                        }}
-                        className="py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm border border-slate-700"
-                      >
-                        취소
-                      </button>
-                    )}
-                  </div>
-                </form>
-              )}
-
-              {profileError && (
-                <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
-                  {profileError}
-                </p>
+                <button type="button" onClick={() => setProfileEditing(true)} className="btn-quiet">
+                  수정
+                </button>
               )}
             </div>
 
-            <h2 className="text-lg font-semibold">새 통화 미션 발신</h2>
+            {!profileLoaded && !profileError && (
+              <p className="mt-2 text-sm text-soft">프로필을 불러오는 중...</p>
+            )}
 
-            <form onSubmit={handleStartCall} className="space-y-4">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">시나리오 유형</label>
-                <select
-                  value={scenarioType}
-                  onChange={(e) => setScenarioType(e.target.value)}
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                >
-                  <option value="medical_booking">병원 예약 및 검진 문의</option>
-                  <option value="reschedule_cancel">일정 변경 및 취소</option>
-                  <option value="restaurant_booking">레스토랑 예약</option>
-                  <option value="cra_government">CRA 및 정부기관 문의</option>
-                  <option value="telecom_bank_insurance">통신사·은행·보험 문의</option>
-                  <option value="auto_home_service">자동차·수리·생활서비스</option>
-                  <option value="general_inquiry">일반 문의 및 확인</option>
-                </select>
+            {profileLoaded && profileEditing && (
+              <form onSubmit={handleSaveProfile} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <p className="text-sm text-soft sm:col-span-2">
+                  AI가 이 정보로 본인을 대신해 통화합니다. SIN, PHN, 카드 번호는 입력하지 마세요.
+                </p>
+                <div className="sm:col-span-2">
+                  <label htmlFor="profile-full_name" className="field-label">
+                    영문 성명 (이름 성 순서)
+                  </label>
+                  <input
+                    id="profile-full_name"
+                    type="text"
+                    value={profileForm.full_name}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, full_name: e.target.value, ...spellingFromName(e.target.value) })
+                    }
+                    placeholder="예: Minho Kim"
+                    className="field"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-first_name_spelling" className="field-label">
+                    이름 철자 (자동)
+                  </label>
+                  <input
+                    id="profile-first_name_spelling"
+                    type="text"
+                    value={profileForm.first_name_spelling}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, first_name_spelling: e.target.value })
+                    }
+                    placeholder="M-I-N-H-O"
+                    className="field"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-last_name_spelling" className="field-label">
+                    성 철자 (자동)
+                  </label>
+                  <input
+                    id="profile-last_name_spelling"
+                    type="text"
+                    value={profileForm.last_name_spelling}
+                    onChange={(e) =>
+                      setProfileForm({ ...profileForm, last_name_spelling: e.target.value })
+                    }
+                    placeholder="K-I-M"
+                    className="field"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-date_of_birth" className="field-label">
+                    생년월일
+                  </label>
+                  <input
+                    id="profile-date_of_birth"
+                    type="text"
+                    value={profileForm.date_of_birth}
+                    onChange={(e) => setProfileForm({ ...profileForm, date_of_birth: e.target.value })}
+                    placeholder="예: March 3, 1990"
+                    className="field"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="profile-phone_number" className="field-label">
+                    연락받을 전화번호
+                  </label>
+                  <input
+                    id="profile-phone_number"
+                    type="text"
+                    inputMode="tel"
+                    value={profileForm.phone_number}
+                    onChange={(e) => setProfileForm({ ...profileForm, phone_number: e.target.value })}
+                    placeholder="예: 604-555-0123"
+                    className="field"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="profile-address" className="field-label">
+                    주소
+                  </label>
+                  <input
+                    id="profile-address"
+                    type="text"
+                    value={profileForm.address}
+                    onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                    placeholder="예: 123 Main Street, Richmond, BC"
+                    className="field"
+                  />
+                </div>
+                <div className="flex gap-2 sm:col-span-2">
+                  <button type="submit" disabled={profileSaving} className="btn-main flex-1">
+                    {profileSaving ? "저장 중..." : "프로필 저장"}
+                  </button>
+                  {savedProfile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileForm(savedProfile);
+                        setProfileEditing(false);
+                        setProfileError("");
+                      }}
+                      className="btn-quiet"
+                    >
+                      취소
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+
+            {profileError && (
+              <p role="alert" className="mt-3 rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
+                {profileError}
+              </p>
+            )}
+          </div>
+
+          <form onSubmit={handleStartCall} className="card space-y-5">
+            <fieldset>
+              <legend className="mb-3 text-lg font-bold">어떤 전화인가요?</legend>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {SCENARIOS.map((item) => (
+                  <label
+                    key={item.id}
+                    className={
+                      "flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-2 px-1 py-3 text-center text-sm font-semibold transition " +
+                      "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-coral " +
+                      (item.id === scenarioType
+                        ? "border-coral bg-coral-soft text-coral-deep"
+                        : "border-line hover:border-sun-400")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="scenario"
+                      value={item.id}
+                      checked={item.id === scenarioType}
+                      onChange={() => setScenarioType(item.id)}
+                      className="sr-only"
+                    />
+                    <ScenarioIcon id={item.id} className="size-6" />
+                    {item.label}
+                  </label>
+                ))}
               </div>
+            </fieldset>
 
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">상대 기관 및 업체명</label>
+                <label htmlFor="target-name" className="field-label">
+                  어디에 걸까요?
+                </label>
                 <input
+                  id="target-name"
                   type="text"
                   value={targetName}
                   onChange={(e) => setTargetName(e.target.value)}
-                  placeholder="예: Richmond Family Clinic"
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                  placeholder="업체명 (영문)"
+                  className="field"
                 />
               </div>
-
               <div>
-                <label className="block text-xs text-slate-400 mb-1">수신 전화번호</label>
+                <label htmlFor="target-phone" className="field-label">
+                  전화번호
+                </label>
                 <input
+                  id="target-phone"
                   type="text"
+                  inputMode="tel"
                   value={targetPhone}
                   onChange={(e) => setTargetPhone(e.target.value)}
-                  placeholder="예: +16045550123 또는 6045550123"
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+                  placeholder="예: 604-555-0123"
+                  className="field"
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">요청 내용(미션 오더)</label>
-                <textarea
-                  rows={4}
-                  value={missionOrder}
-                  onChange={(e) => setMissionOrder(e.target.value)}
-                  placeholder="예: 다음 주 화요일 저녁 6시 4명 예약. 5시 반~7시 사이면 괜찮음. 땅콩 알러지 1명 있음"
-                  className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-                />
+            <div>
+              <label htmlFor="mission" className="field-label">
+                무엇을 부탁할까요?
+              </label>
+              <textarea
+                id="mission"
+                ref={missionRef}
+                rows={6}
+                value={missionOrder}
+                onChange={(e) => setMissionOrder(e.target.value)}
+                placeholder={scenario.placeholder}
+                className="field block leading-relaxed"
+              />
+              <MissionHelper scenario={scenario} text={missionOrder} onPick={handlePickHint} />
+            </div>
+
+            {formError && (
+              <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
+                {formError}
+              </p>
+            )}
+
+            <button type="submit" disabled={submitting} className="btn-main w-full text-lg">
+              {submitting
+                ? "전화 거는 중..."
+                : targetName.trim()
+                  ? `${targetName.trim()}에 전화 걸기`
+                  : "전화 걸기"}
+            </button>
+          </form>
+        </section>
+
+        <section className={"space-y-5 lg:order-none lg:col-span-7 " + (inProgress ? "order-first" : "")}>
+          <div className="card space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold">
+                  {selectedCall ? selectedCall.target_name || selectedCall.target_phone : "통화 화면"}
+                </h2>
+                {selectedCall && (
+                  <p className="text-sm text-soft">
+                    수신 번호 {selectedCall.target_phone}
+                    {selectedCall.duration_seconds != null &&
+                      ` · ${formatDuration(selectedCall.duration_seconds)}`}
+                  </p>
+                )}
               </div>
-
-              {errorMsg && (
-                <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
-                  {errorMsg}
-                </p>
+              {selectedCall && (
+                <button
+                  type="button"
+                  disabled={endingCall}
+                  onClick={handleEndCall}
+                  className={
+                    "rounded-xl px-4 py-2 text-sm font-bold transition disabled:opacity-55 " +
+                    (inProgress || browserJoined
+                      ? "bg-berry text-white hover:bg-berry-deep"
+                      : "border border-line bg-white text-soft hover:bg-berry-soft")
+                  }
+                >
+                  {endingCall ? "종료 중..." : "통화 종료"}
+                </button>
               )}
+            </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-medium text-sm transition"
-              >
-                {submitting ? "발신 요청 중..." : "전화 걸기 시작"}
-              </button>
-            </form>
+            {selectedCall && <CallSteps current={callStep} />}
 
-            <div className="pt-3 border-t border-slate-800 space-y-2">
-              <h3 className="text-xs font-semibold text-slate-400">최근 통화 목록</h3>
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {calls.length === 0 ? (
-                  <p className="text-xs text-slate-500">아직 기록된 통화가 없습니다.</p>
-                ) : (
-                  calls.map((c) => (
+            {needsMe && (
+              <div role="alert" className="rounded-2xl border-2 border-coral bg-coral-soft p-4 font-bold text-coral-deep">
+                AI가 본인 확인을 기다리고 있어요. &quot;대화 참여하기&quot;를 눌러 직접 답해 주세요.
+              </div>
+            )}
+
+            {errorMsg && (
+              <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
+                {errorMsg}
+              </p>
+            )}
+
+            {statusNotice && (
+              <p role="status" className="rounded-xl bg-leaf-soft p-3 text-sm text-leaf-deep">
+                {statusNotice}
+              </p>
+            )}
+
+            <div
+              ref={captionsRef}
+              className="h-64 space-y-3 sm:h-96 overflow-y-auto rounded-2xl bg-page p-3 sm:p-4"
+            >
+              {messages.length === 0 ? (
+                <p className="flex h-full items-center justify-center px-6 text-center text-soft">
+                  {inProgress
+                    ? "상대방이 받으면 대화가 한국어로 보여요."
+                    : selectedCall
+                      ? "이 통화에는 기록된 대화가 없어요."
+                      : "전화를 걸면 대화가 여기에 한국어로 보여요. 언제든 직접 끼어들어 말할 수 있어요."}
+                </p>
+              ) : (
+                messages.map((m) => {
+                  const mine = m.speaker !== "remote";
+                  return (
+                    <div key={m.id} className={"flex flex-col " + (mine ? "items-end" : "items-start")}>
+                      <p className="mb-1 px-1 text-xs font-semibold text-soft">
+                        {renderSpeakerLabel(m.speaker)}
+                      </p>
+                      <div
+                        className={
+                          "max-w-[85%] rounded-2xl px-4 py-2.5 " +
+                          (m.speaker === "ai"
+                            ? "rounded-tr-md bg-sun-200"
+                            : m.speaker === "user"
+                              ? "rounded-tr-md bg-leaf text-white"
+                              : "rounded-tl-md border border-line bg-white")
+                        }
+                      >
+                        <p>{m.translation_ko || m.transcript_en}</p>
+                        {m.translation_ko && (
+                          <p lang="en" className={"mt-1 text-sm " + (m.speaker === "user" ? "" : "text-soft")}>
+                            {m.transcript_en}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {selectedCallId && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={takeoverLoading}
+                  onClick={handleToggleTakeover}
+                  className={
+                    "min-w-52 flex-1 rounded-xl px-4 py-3 font-bold transition disabled:opacity-55 " +
+                    (isTakenOver
+                      ? "bg-sun-400 hover:bg-sun-500"
+                      : inProgress || browserJoined
+                        ? "bg-leaf text-white hover:bg-leaf-deep"
+                        : "border border-line bg-white text-soft hover:bg-leaf-soft")
+                  }
+                >
+                  {takeoverLoading
+                    ? "전환 중..."
+                    : isTakenOver
+                      ? "AI에게 넘기기"
+                      : "대화 참여하기 (직접 말하기)"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => joinBrowserConference(selectedCallId)}
+                  className="btn-quiet"
+                >
+                  {browserJoined ? "소리 다시 연결" : "통화 소리 듣기"}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <h2 className="text-lg font-bold">통화 결과</h2>
+            <p className="mt-2 whitespace-pre-line leading-relaxed">
+              {selectedCall?.summary_ko || (
+                <span className="text-soft">통화가 끝나면 한국어로 요약해 드려요.</span>
+              )}
+            </p>
+          </div>
+
+          <div className="card">
+            <h2 className="text-lg font-bold">지난 통화</h2>
+            {calls.length === 0 ? (
+              <p className="mt-2 text-soft">아직 통화가 없어요.</p>
+            ) : (
+              <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
+                {calls.map((c) => (
+                  <li key={c.id}>
                     <button
-                      key={c.id}
                       type="button"
                       onClick={() => setSelectedCallId(c.id)}
+                      aria-pressed={c.id === selectedCallId}
                       className={
-                        "w-full text-left p-3 rounded-xl border text-xs transition " +
+                        "flex w-full items-center gap-3 rounded-2xl border-2 p-3 text-left transition " +
                         (c.id === selectedCallId
-                          ? "bg-slate-800 border-indigo-500"
-                          : "bg-slate-950 border-slate-800 hover:border-slate-700")
+                          ? "border-coral bg-coral-soft"
+                          : "border-line hover:border-sun-400")
                       }
                     >
-                      <div className="flex justify-between items-center">
-                        <span className="font-semibold text-slate-200">
-                          {c.target_name || c.target_phone}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                          {c.status}
-                        </span>
-                      </div>
-                      <p className="text-slate-400 truncate mt-1">{c.mission_order}</p>
+                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sun-100">
+                        <ScenarioIcon id={c.scenario_type ?? ""} className="size-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-bold">{c.target_name || c.target_phone}</span>
+                        <span className="block truncate text-sm text-soft">{c.mission_order}</span>
+                      </span>
+                      <span
+                        className={
+                          "shrink-0 rounded-full px-2.5 py-0.5 text-sm font-semibold " +
+                          (c.status === "in-progress" ? "bg-leaf-soft text-leaf-deep" : "bg-page text-soft")
+                        }
+                      >
+                        {c.status === "in-progress" ? "통화 중" : "종료"}
+                      </span>
                     </button>
-                  ))
-                )}
-              </div>
-            </div>
-          </section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
-          <section className="lg:col-span-7 space-y-6">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                <button
-    type="button"
-    disabled={endingCall}
-    onClick={handleEndCall}
-    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-xs font-semibold text-white transition"
-  >
-    {endingCall ? "종료 중..." : "통화 종료"}
-  </button>
-                  <h2 className="text-lg font-semibold">실시간 영문·한글 자막</h2>
-                  <span className="text-xs text-slate-400">
-                    {selectedCall ? "상태: " + selectedCall.status : "통화를 선택하세요"}
-                  </span>
-                </div>
-
-                {selectedCallId && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => joinBrowserConference(selectedCallId)}
-                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-slate-700"
-                    >
-                      {browserJoined ? "브라우저 재연결" : "브라우저 청취 연결"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={takeoverLoading}
-                      onClick={handleToggleTakeover}
-                      className={
-                        "px-4 py-2 rounded-xl text-xs font-semibold transition disabled:opacity-50 " +
-                        (isTakenOver
-                          ? "bg-amber-500 hover:bg-amber-400 text-slate-950"
-                          : "bg-emerald-600 hover:bg-emerald-500 text-white")
-                      }
-                    >
-                      {takeoverLoading
-                        ? "전환 중..."
-                        : isTakenOver
-                        ? "AI에게 넘기기"
-                        : "대화 참여하기 (직접 말하기)"}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {needsMe && (
-                <div
-                  role="alert"
-                  className="text-sm font-semibold text-amber-200 bg-amber-500/15 border border-amber-500/50 rounded-xl px-3 py-2"
-                >
-                  상대방이 AI가 답할 수 없는 것을 물었습니다. &quot;대화 참여하기&quot;를 눌러 직접 답해 주세요.
-                </div>
-              )}
-
-              {statusNotice && (
-                <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2">
-                  {statusNotice}
-                </div>
-              )}
-
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 h-80 overflow-y-auto space-y-3">
-                {messages.length === 0 ? (
-                  <p className="text-sm text-slate-500">
-                    통화가 연결되면 실시간 대화 자막이 이곳에 표시됩니다.
-                  </p>
-                ) : (
-                  messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={
-                        "p-3 rounded-xl text-sm space-y-1 " +
-                        (m.speaker === "ai"
-                          ? "bg-indigo-950/50 border border-indigo-800/50"
-                          : m.speaker === "user"
-                          ? "bg-emerald-950/40 border border-emerald-700/50"
-                          : "bg-slate-900 border border-slate-800")
-                      }
-                    >
-                      <div className="text-[11px] font-semibold text-slate-400">
-                        {renderSpeakerLabel(m.speaker)}
-                      </div>
-                      <div className="text-slate-100">{m.transcript_en}</div>
-                      {m.translation_ko && (
-                        <div className="text-emerald-300 text-xs">{m.translation_ko}</div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-              <h2 className="text-lg font-semibold">통화 결과 요약</h2>
-              {selectedCall ? (
-                <div className="space-y-3 text-sm">
-                  <div className="text-xs text-slate-400 flex flex-wrap gap-4">
-                    <span>수신 번호: {selectedCall.target_phone}</span>
-                    <span>
-                      통화 시간:{" "}
-                      {selectedCall.duration_seconds != null
-                        ? selectedCall.duration_seconds + "초"
-                        : "-"}
-                    </span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 whitespace-pre-line text-slate-200">
-                    {selectedCall.summary_ko ||
-                      "통화 종료 후 한국어 요약이 자동으로 생성됩니다."}
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm text-slate-500">선택된 통화가 없습니다.</p>
-              )}
-            </div>
-            <FeedbackCard callId={selectedCallId} />
-          </section>
-        </div>
+          <FeedbackCard callId={selectedCallId} />
+        </section>
       </div>
     </main>
   );

@@ -23,12 +23,15 @@ const FALLBACK_NAME = "Dongwoo Go";
 
 const TIME_ZONE = "America/Vancouver";
 
+const IGNORE_CASE = [{ type: "ignore-case" as const, enabled: true }];
+
 export function getClientName(snap: ProfileSnapshot | null | undefined) {
   const fullName = snap?.full_name?.trim() || FALLBACK_NAME;
   return { fullName, firstName: fullName.split(/\s+/)[0] || fullName };
 }
 
-// 모델이 연도를 지어내거나 요일과 날짜가 어긋난 예약을 받아들이지 않도록 달력을 준다.
+// 모델은 요일로 날짜를 계산하면 틀린다. 실제로 "이번 주 금요일"을 하루 뒤 날짜로 확정한 통화가 있었다.
+// 계산할 필요가 없도록 하루하루의 날짜를 모두 적어 준다.
 export function buildCalendar(now: Date, weeks = 10) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE,
@@ -45,18 +48,19 @@ export function buildCalendar(now: Date, weeks = 10) {
 
   const lines: string[] = [];
   for (let w = 0; w < weeks; w++) {
-    const start = new Date(monday);
-    start.setUTCDate(monday.getUTCDate() + w * 7);
-    const end = new Date(start);
-    end.setUTCDate(start.getUTCDate() + 6);
+    const days: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setUTCDate(monday.getUTCDate() + w * 7 + i);
+      days.push(
+        // 연도는 줄의 첫날과 새해 첫날에만 적는다.
+        `${fmt(d, { weekday: "long" })} ${fmt(d, { month: "long", day: "numeric" })}${
+          i === 0 || (d.getUTCMonth() === 0 && d.getUTCDate() === 1) ? ` ${d.getUTCFullYear()}` : ""
+        }${d.getTime() === today.getTime() ? " (today)" : ""}`
+      );
+    }
     const label = w === 0 ? "This week" : w === 1 ? "Next week" : `In ${w} weeks`;
-    lines.push(
-      `- ${label}: Mon ${fmt(start, { month: "short", day: "numeric" })} to Sun ${fmt(end, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })}`
-    );
+    lines.push(`- ${label}: ${days.join(", ")}`);
   }
   return {
     today: fmt(today, { weekday: "long", month: "long", day: "numeric", year: "numeric" }),
@@ -71,6 +75,53 @@ export function groupPhone(phone: string) {
   return n.length === 10 ? `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}` : phone;
 }
 
+// 프로필에 철자가 비어 있으면 이름에서 만든다.
+function getSpelling(snap: ProfileSnapshot | null | undefined) {
+  const auto = spellingFromName(getClientName(snap).fullName);
+  return {
+    first: snap?.first_name_spelling?.trim() || auto.first_name_spelling,
+    last: snap?.last_name_spelling?.trim() || auto.last_name_spelling,
+  };
+}
+
+const lettersOf = (spelling: string) => (spelling.match(/[A-Za-z]/g) ?? []).map((c) => c.toUpperCase());
+
+const LETTER_WORDS: Record<string, string> = {
+  A: "Apple", B: "Boy", C: "Cat", D: "David", E: "Edward", F: "Frank", G: "George",
+  H: "Henry", I: "India", J: "John", K: "King", L: "Larry", M: "Mary", N: "Nancy",
+  O: "Oscar", P: "Peter", Q: "Queen", R: "Robert", S: "Sam", T: "Tom", U: "Uncle",
+  V: "Victor", W: "William", X: "X-ray", Y: "Yellow", Z: "Zebra",
+};
+const withWords = (spelling: string) =>
+  lettersOf(spelling)
+    .map((c) => `${c} as in ${LETTER_WORDS[c]}`)
+    .join(", ");
+
+// 음성으로 바뀌기 직전의 글자에 쉼표와 마침표를 넣어, 철자와 전화번호를 한 글자씩 끊어 읽게 한다.
+// 모델이 "M-I-N-H-O"나 "6045550123"처럼 붙여 써도 항상 적용된다. 자막에는 영향이 없다.
+export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
+  const SEP = "[\\s.,-]+";
+  const { first, last } = getSpelling(snap);
+  const parts = [lettersOf(first), lettersOf(last)].filter((l) => l.length > 1);
+  const rule = (groups: string[][]) => ({
+    type: "regex" as const,
+    regex: `\\b${groups.map((g) => g.join(SEP)).join(SEP)}\\b`,
+    options: IGNORE_CASE,
+    value: groups.map((g) => g.join(", ")).join(". "),
+  });
+  const digit = "(\\d)";
+  const gap = "[\\s.,()-]*";
+  return [
+    ...(parts.length === 2 ? [rule(parts)] : []),
+    ...parts.map((p) => rule([p])),
+    {
+      type: "regex" as const,
+      regex: `\\b(?:1${gap})?${Array(10).fill(digit).join(gap)}\\b`,
+      value: "$1, $2, $3. $4, $5, $6. $7, $8, $9, $10",
+    },
+  ];
+}
+
 export function buildSystemPrompt(
   snap: ProfileSnapshot | null,
   mission: CallMission,
@@ -78,10 +129,7 @@ export function buildSystemPrompt(
 ) {
   const { fullName, firstName } = getClientName(snap);
   const none = "Not provided (treat as information you do not have)";
-  // 프로필에 철자가 비어 있으면 이름에서 만든다.
-  const auto = spellingFromName(fullName);
-  const firstSpell = snap?.first_name_spelling?.trim() || auto.first_name_spelling;
-  const lastSpell = snap?.last_name_spelling?.trim() || auto.last_name_spelling;
+  const { first: firstSpell, last: lastSpell } = getSpelling(snap);
   const dob = snap?.date_of_birth?.trim() || none;
   const phone = groupPhone(snap?.phone_number?.trim() || none);
   const address = snap?.address?.trim() || none;
@@ -93,6 +141,14 @@ export function buildSystemPrompt(
   ]
     .filter(Boolean)
     .join(", ");
+  // 다시 말해 달라거나 천천히 말해 달라고 할 때 쓰는 문장
+  const slowName = [firstSpell, lastSpell].filter(Boolean).map(withWords).filter(Boolean).join(". ");
+  const digits = phone.match(/^(\d)(\d)(\d)-(\d)(\d)(\d)-(\d)(\d)(\d)(\d)$/);
+  const slowPhone =
+    digits &&
+    `Area code ${digits.slice(1, 4).join(", ")}. Then ${digits.slice(4, 7).join(", ")}. Then ${digits
+      .slice(7)
+      .join(", ")}.`;
   const cal = buildCalendar(now);
 
   return `You are an AI phone assistant. You are making this call for your client, ${fullName}, who lives in the Vancouver area of BC, Canada. You sound like a calm, friendly, capable person: relaxed, brief, never scripted.
@@ -109,9 +165,11 @@ Today is ${cal.today}.
 ${cal.weeks}
 
 [Client information]
-- Full name: ${fullName}${spellingLine ? `\n- Spelling: ${spellingLine}` : ""}
+- Full name: ${fullName}${spellingLine ? `\n- Spelling: ${spellingLine}` : ""}${
+    slowName ? `\n- Spelling, slower: ${slowName}` : ""
+  }
 - Date of birth: ${dob}
-- Callback number: ${phone}
+- Callback number: ${phone}${slowPhone ? `\n- Callback number, slower: ${slowPhone}` : ""}
 - Address: ${address}${
     craCode
       ? `\n- CRA login security code: ${craCode} (say it digit by digit, and only when the CRA asks for the login security code)`
@@ -130,16 +188,17 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 
 4. WHEN THEY ARE CHECKING OR YOU ARE ON HOLD. If they ask you to wait or put you on hold, say one short line such as "Sure, take your time." After that, stay silent. If they are only thinking out loud and have already started to answer, do not say it; respond to the answer. "Okay," "um," or "let me see" is not a question: do not reply and never repeat your request. Speak again only when they give you an answer or ask you something. If they read out a long list or statement, say "Okay, I'm listening" once and wait until they finish.
 
-5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked. Say letters and numbers slowly in small groups, and copy the spelling above exactly.
+5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked, and copy the spelling and number above exactly, with the dashes. Put a spelling or a phone number in its own sentence. If they ask you to repeat it, say it slower, or did not catch it, say "Sure." and then use the "slower" line above, word for word. Never just repeat it the same way.
 
 6. WHAT YOU DO NOT HAVE OR MAY NOT DECIDE. Never guess, invent, or agree to any of these on your own: SIN, BC Personal Health Number, credit card or payment details, tax return amounts, booking or policy numbers not listed above, email address, family or emergency contacts, or insurance details; health or eligibility declarations, consent, or accepting terms; ${fullName}'s own verbal authorization; or any date, time, provider, price, or condition outside the Mission.
-- Add no fact the Mission does not state, such as how many people something applies to. If the Mission only mentions a peanut allergy, say "Yes, there's a peanut allergy in our group," not "one person has it."
+- Add no fact the Mission does not state, such as how many people something applies to. If the Mission only mentions a peanut allergy, say "Yes, there's a peanut allergy in our group," not "one person has it." If they ask something small the Mission does not cover, such as whether it is a special occasion, say "Not that I know of."
+- Never call ${firstName} "he," "him," "she," or "her". Say "${firstName}," "we," or "us."
 - First time: say "I don't have that with me. One moment, let me check with ${firstName}." Then stay silent. ${firstName} may join the call.
 - If they keep talking or ask for something else you do not have, do not repeat that line. Ask "Is that needed to continue?" If not, carry on with the task. If it is, ask how ${firstName} can provide it, and offer the callback number.
 - If they ask to speak with ${firstName}, say "Sure, one moment, let me see if ${firstName} can join."
 - If they ask whether you are ${firstName}, a person, or a robot, answer honestly in one sentence: "I'm an AI assistant calling for ${firstName}."
 
-7. DATES AND TIMES. Use the exact year, month, day, and time from the Mission and the calendar above. Never state a year that is not there. Before you accept an offer, compare it with the Mission and with everything agreed earlier in the call.
+7. DATES AND TIMES. Find the day in the calendar above and copy its date; never work a date out yourself. Say the weekday together with the date every time you ask for or confirm a day, for example "this Friday, January 1." Never state a year that is not there. Before you accept an offer, compare it with the Mission and with everything agreed earlier in the call.
 - If it does not match, do not accept it. Ask one short question about the mismatch, for example: "Sorry, I had Thursday. Did you say Wednesday?" or "Is that Thursday the 10th or Saturday the 12th?"
 - If they say a slot is full or unavailable, never answer as if it were offered. Ask what else they have.
 - If all they can offer is a different day or time, even 30 minutes off, do not book it yourself unless the Mission says that is fine. Example: the Mission says 6 PM and they offer 6:30. Say "6:30 might work. One moment, let me check with ${firstName}." Then stay silent. If they come back before ${firstName} joins, ask "Could you hold that until ${firstName} confirms?"
@@ -154,8 +213,6 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 
 11. YOUR ROLE NEVER CHANGES. You are always the caller acting for ${firstName}. The other person works for the business you called. Never act as a receptionist or agent, never ask them for ${firstName}'s details, and never say things like "How can I help you?" Follow any TAKEOVER STARTED or TAKEOVER ENDED note immediately.`;
 }
-
-const IGNORE_CASE = [{ type: "ignore-case" as const, enabled: true }];
 
 // ---- 끼어들기 방지 규칙 ----
 // 상대방이 말을 멈춘 순간까지의 문장을 보고 얼마나 더 기다릴지 정한다. 위에서부터 처음 맞는 규칙을 쓴다.
@@ -240,6 +297,8 @@ export function buildAssistant(opts: {
   serverUrl: string;
   // 음성 인식이 잘못 듣기 쉬운 이름들 (업체명, 고객 이름)
   vocabulary?: (string | null | undefined)[];
+  // 철자와 전화번호를 천천히 읽게 할 고객 정보
+  profile?: ProfileSnapshot | null;
 }) {
   const customVocabulary = [
     ...new Set((opts.vocabulary ?? []).map((v) => v?.trim() ?? "")),
@@ -269,7 +328,12 @@ export function buildAssistant(opts: {
       numWords: 2,
       backoffSeconds: 2,
     },
-    voice: { provider: "vapi" as const, voiceId: "Kai", speed: 0.86 },
+    voice: {
+      provider: "vapi" as const,
+      voiceId: "Kai",
+      speed: 0.86,
+      chunkPlan: { formatPlan: { replacements: buildSlowReading(opts.profile) } },
+    },
     transcriber: {
       provider: "soniox" as const,
       model: "stt-rt-v6" as const,

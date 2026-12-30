@@ -94,34 +94,38 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
   }
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-      <h2 className="text-lg font-semibold">피드백 남기기</h2>
+    <div className="card space-y-4">
+      <h2 className="text-lg font-bold">피드백 남기기</h2>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">테스터 이름</label>
+            <label htmlFor="feedback-name" className="field-label">
+              테스터 이름
+            </label>
             <input
+              id="feedback-name"
               type="text"
               value={testerName}
               onChange={(e) => setTesterName(e.target.value)}
-              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+              className="field block"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">목표 달성 여부</label>
+            <p className="field-label">부탁한 일이 됐나요?</p>
             <div className="grid grid-cols-3 gap-1.5">
               {OUTCOME_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={outcome === opt.value}
                   onClick={() => setOutcome(opt.value)}
                   className={
-                    "py-2 rounded-xl text-xs font-medium border transition " +
+                    "rounded-xl border-2 py-2 text-sm font-semibold transition " +
                     (outcome === opt.value
-                      ? "bg-indigo-600 border-indigo-500 text-white"
-                      : "bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500")
+                      ? "border-coral bg-coral-soft text-coral-deep"
+                      : "border-line hover:border-sun-400")
                   }
                 >
                   {opt.label}
@@ -132,7 +136,7 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
         </div>
 
         <div>
-          <label className="block text-xs text-slate-400 mb-1.5">발견된 이슈 태그 (복수 선택)</label>
+          <p className="field-label">아쉬웠던 점 (여러 개 선택 가능)</p>
           <div className="flex flex-wrap gap-2">
             {ISSUE_OPTIONS.map((tag) => {
               const active = issueTags.includes(tag.code);
@@ -140,12 +144,13 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
                 <button
                   key={tag.code}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => toggleTag(tag.code)}
                   className={
-                    "px-3 py-1.5 rounded-lg text-xs border transition " +
+                    "rounded-full border-2 px-3 py-1.5 text-sm font-semibold transition " +
                     (active
-                      ? "bg-amber-500/20 border-amber-400 text-amber-200"
-                      : "bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500")
+                      ? "border-coral bg-coral-soft text-coral-deep"
+                      : "border-line hover:border-sun-400")
                   }
                 >
                   {tag.label}
@@ -156,18 +161,21 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
         </div>
 
         <div>
-          <label className="block text-xs text-slate-400 mb-1">개선 의견 및 특이사항</label>
+          <label htmlFor="feedback-comment" className="field-label">
+            한 줄 의견
+          </label>
           <textarea
+            id="feedback-comment"
             rows={2}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="가장 어색했거나 좋았던 순간을 한 줄로 남겨주세요."
-            className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
+            className="field block"
           />
         </div>
 
         {notice && (
-          <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2">
+          <p role="status" className="rounded-xl bg-sun-100 p-3 text-sm">
             {notice}
           </p>
         )}
@@ -175,28 +183,28 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
         <button
           type="submit"
           disabled={saving}
-          className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-medium text-sm transition"
+          className="btn-quiet w-full py-3"
         >
           {saving ? "저장 중..." : "피드백 저장"}
         </button>
       </form>
 
       {feedbacks.length > 0 && (
-        <div className="pt-3 border-t border-slate-800 space-y-2">
-          <h3 className="text-xs font-semibold text-slate-400">최근 피드백</h3>
+        <div className="space-y-2 border-t border-line pt-4">
+          <h3 className="text-sm font-bold">최근 피드백</h3>
           <div className="space-y-2">
             {feedbacks.map((fb) => (
               <div
                 key={fb.id}
-                className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs space-y-1"
+                className="space-y-1 rounded-xl bg-page p-3 text-sm"
               >
-                <div className="flex items-center justify-between text-slate-300">
+                <div className="flex items-center justify-between">
                   <span className="font-semibold">{fb.tester_name || "익명"}</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                    {fb.outcome}
+                  <span className="text-soft">
+                    {OUTCOME_OPTIONS.find((o) => o.value === fb.outcome)?.label ?? fb.outcome}
                   </span>
                 </div>
-                {fb.comment && <p className="text-slate-400">{fb.comment}</p>}
+                {fb.comment && <p className="text-soft">{fb.comment}</p>}
               </div>
             ))}
           </div>
