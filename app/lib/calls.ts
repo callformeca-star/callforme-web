@@ -14,15 +14,16 @@ export async function hasEarlierUnclaimedCall(
 ) {
   const { data, error } = await db
     .from("calls")
-    .select("id")
+    .select("id, created_at")
     .eq("status", "in-progress")
     .is("vapi_call_id", null)
     .gt("created_at", new Date(Date.now() - CLAIM_WINDOW_MS).toISOString())
-    .lt("created_at", me.created_at)
+    .lte("created_at", me.created_at)
     .neq("id", me.id)
-    .limit(1);
+    .limit(50);
   if (error) throw new Error(error.message);
-  return (data ?? []).length > 0;
+  // 같은 순간에 만들어진 통화는 id로 순서를 정해 둘이 동시에 발신하지 않게 한다.
+  return (data ?? []).some((c) => c.created_at !== me.created_at || c.id < me.id);
 }
 
 // AI 회선을 자기 통화에 묶는다. 발신은 한 번에 하나씩만 대기하므로 가장 오래된 것이 짝이다.

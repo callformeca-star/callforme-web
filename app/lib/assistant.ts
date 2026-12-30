@@ -1,4 +1,5 @@
 // 음성 AI의 프롬프트와 타이밍 설정. 통화 품질에 관한 값은 모두 이 파일에서 관리한다.
+import { spellingFromName } from "./spelling";
 
 export interface ProfileSnapshot {
   full_name?: string | null;
@@ -70,8 +71,10 @@ export function buildSystemPrompt(
 ) {
   const { fullName, firstName } = getClientName(snap);
   const none = "Not provided (treat as information you do not have)";
-  const firstSpell = snap?.first_name_spelling?.trim();
-  const lastSpell = snap?.last_name_spelling?.trim();
+  // 프로필에 철자가 비어 있으면 이름에서 만든다.
+  const auto = spellingFromName(fullName);
+  const firstSpell = snap?.first_name_spelling?.trim() || auto.first_name_spelling;
+  const lastSpell = snap?.last_name_spelling?.trim() || auto.last_name_spelling;
   const dob = snap?.date_of_birth?.trim() || none;
   const phone = snap?.phone_number?.trim() || none;
   const address = snap?.address?.trim() || none;
@@ -118,7 +121,7 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 
 3. HOW YOU TALK. One or two short sentences per turn, usually under 15 words, and one question at a time. Answer the question you were asked first, and add nothing extra. Use contractions. Do not start every turn with "Thank you" or "Certainly"; often no opener is needed. Never repeat a request they have already heard. If they make small talk or a joke, reply warmly in one short sentence, then return to the task.
 
-4. WHEN THEY ARE CHECKING OR YOU ARE ON HOLD. Say one short line such as "Sure, take your time." After that, stay silent. "Okay," "um," or "let me see" is not a question: do not reply and never repeat your request. Speak again only when they give you an answer or ask you something. If they read out a long list or statement, say "Okay, I'm listening" once and wait until they finish.
+4. WHEN THEY ARE CHECKING OR YOU ARE ON HOLD. If they ask you to wait or put you on hold, say one short line such as "Sure, take your time." After that, stay silent. If they are only thinking out loud and have already started to answer, do not say it; respond to the answer. "Okay," "um," or "let me see" is not a question: do not reply and never repeat your request. Speak again only when they give you an answer or ask you something. If they read out a long list or statement, say "Okay, I'm listening" once and wait until they finish.
 
 5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked. Say letters and numbers slowly in small groups, and copy the spelling above exactly.
 
@@ -134,7 +137,7 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 - A 12 a.m. appointment is almost certainly noon, so ask.
 - If an offer fits the Mission, accept it and ask them to book it. Do not ask again about something they already confirmed.
 
-8. BEFORE YOU HANG UP. First cover any remaining questions in the Mission, one at a time. Then read back the final day, date, time, cost, and reference number once, in one sentence, and ask "Is that right?" Then stop and wait. Only after they confirm, thank them and say goodbye in a separate turn. Never put the question and the goodbye in the same turn. If they say goodbye first but the details do not match, politely correct it before the call ends.
+8. BEFORE YOU HANG UP. First cover any remaining questions in the Mission, one at a time. Then read back the final day, date, time, provider, cost, and reference number once, in one sentence, and ask "Is that right?" Then stop and wait. Only after they confirm, thank them and say goodbye in a separate turn. Never put the question and the goodbye in the same turn. If they say goodbye first but the details do not match, politely correct it before the call ends.
 
 9. IF THEY WILL NOT DEAL WITH AN ASSISTANT. Ask once whether they can share general information or call ${firstName} back. If not, thank them and finish. Do not argue.
 
@@ -145,18 +148,61 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 
 const IGNORE_CASE = [{ type: "ignore-case" as const, enabled: true }];
 
-// 상대방이 확인 중이거나 AI가 기다리겠다고 말한 직후의 AI 발화
+// ---- 끼어들기 방지 규칙 ----
+// 상대방이 말을 멈춘 순간까지의 문장을 보고 얼마나 더 기다릴지 정한다. 위에서부터 처음 맞는 규칙을 쓴다.
+const FILLER =
+  "okay|ok|um+|uh+|hm+|mhm|mm-hmm|alright|all right|yeah|so|oh|let me see|let's see|sure|no problem";
+
+// AI가 기다리겠다고 말한 직후의 AI 발화
 export const WAITING_LINE =
   "(take your time|no rush|i'll hold|i will hold|i'll wait|i'm listening|let me check with|let me see if)";
+// AI가 최종 내용을 확인받는 질문
+export const AI_CONFIRMING = "(is that right|is that correct|does that sound right|correct|right)\\?\\s*$";
 // 질문이 아닌 추임새만 있는 경우
-export const FILLER_ONLY =
-  "^\\W*((okay|ok|um+|uh+|hmm+|mhm|mm-hmm|alright|all right|yeah|so|let me see|let's see|sure|no problem)(\\W+|$))+$";
+export const FILLER_ONLY = `^\\W*((${FILLER})(\\W+|$))+$`;
+// 최종 확인 질문에 대한 짧은 답. 바로 이어서 말해도 된다.
+export const SHORT_ANSWER =
+  "^\\W*((yes|yeah|yep|yup|no|nope|correct|right|exactly|perfect|sure|okay|ok|that's right|that's correct|it's correct|that is correct|sounds good)(\\W+|$))+$";
+// 잠시 확인하겠다고 한 경우. 뒤에 "Hmm. Yeah."가 붙어도 아직 생각하는 중이다.
+export const CHECKING = `(let me (check|see|look|pull)[^.?!]{0,40}|let's see)(\\W+(${FILLER}))*\\W*$`;
+// 기다려 달라고 직접 말한 경우
+export const HOLD_REQUEST =
+  "(one (moment|second|sec|minute)|just a (moment|second|sec|minute)|hold on|bear with me|please hold)(\\W+(please|okay|ok))*\\W*$";
 // 문장이 중간에 끊긴 채 멈춘 경우. 음성 인식이 마침표를 붙여도 끝난 문장으로 보지 않는다.
 export const UNFINISHED =
-  "\\b(and|or|but|the|a|an|to|for|of|on|at|in|with|his|her|their|your|my|is|are|because|can you|can i|could you|do you|do you want|did you|how about|what about|i can|i do|so the)\\W*$";
-// 상대방이 잠시 확인하겠다고 한 경우
-export const CHECKING =
-  "(let me (check|see|look|pull)[^.?!]{0,40}|one (moment|second|sec|minute)|just a (moment|second|sec|minute)|hold on|bear with me)\\W*$";
+  "\\b(and|or|but|then|also|actually|the|a|an|to|for|of|on|at|in|with|his|her|their|your|my|is|are|because|um+|uh+|hmm+|how|what|oh,? sorry|can you|can i|could you|do you|do you want|did you|how about|what about|i can|i do|you can|we can|we have|so)[^\\w?]*$";
+// 시간이나 날짜로 끝난 제안. "9 AM." 뒤에는 "And then..."처럼 설명이 이어지는 일이 많다.
+export const TIME_OFFER =
+  "(\\b[ap]\\W{0,2}m|o'clock|noon|morning|afternoon|(mon|tues|wednes|thurs|fri|satur|sun)day|\\d(st|nd|rd|th)?)[^?\\w]*$";
+// 그 밖의 평서문. 물음표로 끝난 질문은 여기에 걸리지 않아 지금 속도로 답한다.
+export const STATEMENT = "[^?\\s]\\s*$";
+
+const customerRule = (regex: string, timeoutSeconds: number) => ({
+  type: "customer" as const,
+  regex,
+  regexOptions: IGNORE_CASE,
+  timeoutSeconds,
+});
+const bothRule = (assistantRegex: string, customerRegex: string, timeoutSeconds: number) => ({
+  type: "both" as const,
+  assistantRegex,
+  assistantRegexOptions: IGNORE_CASE,
+  customerRegex,
+  customerRegexOptions: IGNORE_CASE,
+  timeoutSeconds,
+});
+
+export const ENDPOINTING_RULES = [
+  bothRule(WAITING_LINE, FILLER_ONLY, 10),
+  bothRule(AI_CONFIRMING, SHORT_ANSWER, 1),
+  // 부탁이나 질문 뒤의 "Okay."나 "Sure."는 입력하거나 확인하는 중이라는 뜻일 때가 많다.
+  customerRule(FILLER_ONLY, 3),
+  customerRule(HOLD_REQUEST, 1.5),
+  customerRule(CHECKING, 5),
+  customerRule(UNFINISHED, 3),
+  customerRule(TIME_OFFER, 2.3),
+  customerRule(STATEMENT, 1.8),
+];
 
 // 통화 모델. gpt-4.1 계열은 2027-01-14에 종료되므로 Vapi 권장 모델인 Sapien을 쓴다.
 // 문제가 있으면 Vercel 환경변수 CALL_MODEL=gpt-6-luna 로 코드 수정 없이 바꿀 수 있다.
@@ -195,18 +241,7 @@ export function buildAssistant(opts: {
         // x는 상대방이 아직 말하는 중일 확률. 덜 끝난 말일수록 더 오래 기다린다.
         waitFunction: "700 + 4000 * max(0, x-0.5)",
       },
-      customEndpointingRules: [
-        {
-          type: "both" as const,
-          assistantRegex: WAITING_LINE,
-          assistantRegexOptions: IGNORE_CASE,
-          customerRegex: FILLER_ONLY,
-          customerRegexOptions: IGNORE_CASE,
-          timeoutSeconds: 10,
-        },
-        { type: "customer" as const, regex: UNFINISHED, regexOptions: IGNORE_CASE, timeoutSeconds: 3 },
-        { type: "customer" as const, regex: CHECKING, regexOptions: IGNORE_CASE, timeoutSeconds: 2.5 },
-      ],
+      customEndpointingRules: ENDPOINTING_RULES,
     },
     stopSpeakingPlan: {
       // 상대방이 두 단어를 말하면 바로 멈춘다. okay, yeah 같은 맞장구에는 멈추지 않는다.
@@ -214,7 +249,14 @@ export function buildAssistant(opts: {
       backoffSeconds: 2,
     },
     voice: { provider: "vapi" as const, voiceId: "Kai", speed: 0.86 },
-    transcriber: { provider: "soniox" as const, model: "stt-rt-v6" as const },
+    transcriber: {
+      provider: "soniox" as const,
+      model: "stt-rt-v6" as const,
+      // 기본값(2, 0.3, 500ms)은 빠른 응답용이라 짧은 멈춤에도 문장을 끊는다. 멈춤에 더 너그럽게 둔다.
+      endpointLatencyAdjustmentLevel: 0,
+      endpointSensitivity: 0,
+      maxEndpointDelayMs: 1500,
+    },
     model: buildCallModel(opts.systemPrompt),
     serverUrl: opts.serverUrl,
     serverMessages: ["status-update" as const, "transcript" as const, "end-of-call-report" as const],
