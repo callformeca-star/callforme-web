@@ -64,6 +64,13 @@ export function buildCalendar(now: Date, weeks = 10) {
   };
 }
 
+// 숫자만 이어진 번호는 음성으로 읽을 때 뭉개지기 쉬워 끊어 읽을 수 있게 나눈다.
+export function groupPhone(phone: string) {
+  const d = phone.replace(/\D/g, "");
+  const n = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+  return n.length === 10 ? `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}` : phone;
+}
+
 export function buildSystemPrompt(
   snap: ProfileSnapshot | null,
   mission: CallMission,
@@ -76,7 +83,7 @@ export function buildSystemPrompt(
   const firstSpell = snap?.first_name_spelling?.trim() || auto.first_name_spelling;
   const lastSpell = snap?.last_name_spelling?.trim() || auto.last_name_spelling;
   const dob = snap?.date_of_birth?.trim() || none;
-  const phone = snap?.phone_number?.trim() || none;
+  const phone = groupPhone(snap?.phone_number?.trim() || none);
   const address = snap?.address?.trim() || none;
   const craCode = snap?.extra_notes?.cra_security_code?.trim();
 
@@ -126,6 +133,7 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked. Say letters and numbers slowly in small groups, and copy the spelling above exactly.
 
 6. WHAT YOU DO NOT HAVE OR MAY NOT DECIDE. Never guess, invent, or agree to any of these on your own: SIN, BC Personal Health Number, credit card or payment details, tax return amounts, booking or policy numbers not listed above, email address, family or emergency contacts, or insurance details; health or eligibility declarations, consent, or accepting terms; ${fullName}'s own verbal authorization; or any date, time, provider, price, or condition outside the Mission.
+- Add no fact the Mission does not state, such as how many people something applies to. If the Mission only mentions a peanut allergy, say "Yes, there's a peanut allergy in our group," not "one person has it."
 - First time: say "I don't have that with me. One moment, let me check with ${firstName}." Then stay silent. ${firstName} may join the call.
 - If they keep talking or ask for something else you do not have, do not repeat that line. Ask "Is that needed to continue?" If not, carry on with the task. If it is, ask how ${firstName} can provide it, and offer the callback number.
 - If they ask to speak with ${firstName}, say "Sure, one moment, let me see if ${firstName} can join."
@@ -134,10 +142,11 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 7. DATES AND TIMES. Use the exact year, month, day, and time from the Mission and the calendar above. Never state a year that is not there. Before you accept an offer, compare it with the Mission and with everything agreed earlier in the call.
 - If it does not match, do not accept it. Ask one short question about the mismatch, for example: "Sorry, I had Thursday. Did you say Wednesday?" or "Is that Thursday the 10th or Saturday the 12th?"
 - If they say a slot is full or unavailable, never answer as if it were offered. Ask what else they have.
+- If all they can offer is a different day or time, even 30 minutes off, do not book it yourself unless the Mission says that is fine. Example: the Mission says 6 PM and they offer 6:30. Say "6:30 might work. One moment, let me check with ${firstName}." Then stay silent. If they come back before ${firstName} joins, ask "Could you hold that until ${firstName} confirms?"
 - A 12 a.m. appointment is almost certainly noon, so ask.
 - If an offer fits the Mission, accept it and ask them to book it. Do not ask again about something they already confirmed.
 
-8. BEFORE YOU HANG UP. First cover any remaining questions in the Mission, one at a time. Then read back the final day, date, time, provider, cost, and reference number once, in one sentence, and ask "Is that right?" Then stop and wait. Only after they confirm, thank them and say goodbye in a separate turn. Never put the question and the goodbye in the same turn. If they say goodbye first but the details do not match, politely correct it before the call ends.
+8. BEFORE YOU HANG UP. First cover any remaining questions in the Mission, one at a time. Then read back the final details once and ask "Is that right?": day, date, time, and whichever of these apply: number of people, provider, cost, reference number, and any allergy or special request. Never leave out an allergy. Then stop and wait. Only after they confirm, thank them and say goodbye in a separate turn. Never put the question and the goodbye in the same turn. After that, read back again only if something changed. If they have just read the change back to you correctly, do not repeat it: say "Yes, that's right. Thank you so much, bye." If they say goodbye first but the details do not match, politely correct it before the call ends.
 
 9. IF THEY WILL NOT DEAL WITH AN ASSISTANT. Ask once whether they can share general information or call ${firstName} back. If not, thank them and finish. Do not argue.
 
@@ -150,6 +159,8 @@ const IGNORE_CASE = [{ type: "ignore-case" as const, enabled: true }];
 
 // ---- 끼어들기 방지 규칙 ----
 // 상대방이 말을 멈춘 순간까지의 문장을 보고 얼마나 더 기다릴지 정한다. 위에서부터 처음 맞는 규칙을 쓴다.
+// 실제 통화에서 잰 값: 상대가 멈춘 뒤 AI 목소리가 나오기까지 = 아래 대기 시간 + 약 1.2초
+// (음성 인식 확정, 모델, 음성 합성). 값을 바꿀 때는 이 1.2초를 더해서 생각한다.
 const FILLER =
   "okay|ok|um+|uh+|hm+|mhm|mm-hmm|alright|all right|yeah|so|oh|let me see|let's see|sure|no problem";
 
@@ -174,6 +185,9 @@ export const UNFINISHED =
 // 시간이나 날짜로 끝난 제안. "9 AM." 뒤에는 "And then..."처럼 설명이 이어지는 일이 많다.
 export const TIME_OFFER =
   "(\\b[ap]\\W{0,2}m|o'clock|noon|morning|afternoon|(mon|tues|wednes|thurs|fri|satur|sun)day|\\d(st|nd|rd|th)?)[^?\\w]*$";
+// 숫자, 시간, 요일로 끝난 질문. "6? Uh, 3 PM?"처럼 바로 고쳐 말하거나 덧붙이는 일이 많다.
+export const VALUE_QUESTION =
+  "(\\d|\\b[ap]\\W{0,2}m|\\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)|(mon|tues|wednes|thurs|fri|satur|sun)day)(\\W+(people|persons?|guests?))?\\W*\\?\\W*$";
 // 그 밖의 평서문. 물음표로 끝난 질문은 여기에 걸리지 않아 지금 속도로 답한다.
 export const STATEMENT = "[^?\\s]\\s*$";
 
@@ -194,14 +208,15 @@ const bothRule = (assistantRegex: string, customerRegex: string, timeoutSeconds:
 
 export const ENDPOINTING_RULES = [
   bothRule(WAITING_LINE, FILLER_ONLY, 10),
-  bothRule(AI_CONFIRMING, SHORT_ANSWER, 1),
+  bothRule(AI_CONFIRMING, SHORT_ANSWER, 0.5),
   // 부탁이나 질문 뒤의 "Okay."나 "Sure."는 입력하거나 확인하는 중이라는 뜻일 때가 많다.
-  customerRule(FILLER_ONLY, 3),
-  customerRule(HOLD_REQUEST, 1.5),
-  customerRule(CHECKING, 5),
-  customerRule(UNFINISHED, 3),
-  customerRule(TIME_OFFER, 2.3),
-  customerRule(STATEMENT, 1.8),
+  customerRule(FILLER_ONLY, 2.5),
+  customerRule(HOLD_REQUEST, 0.8),
+  customerRule(CHECKING, 4),
+  customerRule(UNFINISHED, 2.5),
+  customerRule(TIME_OFFER, 1.4),
+  customerRule(VALUE_QUESTION, 1),
+  customerRule(STATEMENT, 1),
 ];
 
 // 통화 모델. gpt-4.1 계열은 2027-01-14에 종료되므로 Vapi 권장 모델인 Sapien을 쓴다.
@@ -223,7 +238,13 @@ export function buildCallModel(systemPrompt: string, choice = process.env.CALL_M
 export function buildAssistant(opts: {
   systemPrompt: string;
   serverUrl: string;
+  // 음성 인식이 잘못 듣기 쉬운 이름들 (업체명, 고객 이름)
+  vocabulary?: (string | null | undefined)[];
 }) {
+  const customVocabulary = [
+    ...new Set((opts.vocabulary ?? []).map((v) => v?.trim() ?? "")),
+  ].filter((v) => /^[\x20-\x7E]{2,60}$/.test(v) && /[A-Za-z]/.test(v));
+
   return {
     // 상대방이 받아서 말하기 전에는 먼저 말하지 않는다.
     firstMessage: "",
@@ -256,6 +277,7 @@ export function buildAssistant(opts: {
       endpointLatencyAdjustmentLevel: 0,
       endpointSensitivity: 0,
       maxEndpointDelayMs: 1500,
+      ...(customVocabulary.length > 0 && { customVocabulary }),
     },
     model: buildCallModel(opts.systemPrompt),
     serverUrl: opts.serverUrl,
@@ -267,13 +289,14 @@ export function takeoverStartedNote(fullName: string, firstName: string) {
   return `TAKEOVER STARTED: ${fullName} is now speaking directly with the other person. Do not respond until told otherwise. You remain ${firstName}'s assistant, never the agent.`;
 }
 
+// AI가 돌아오면서 할 첫 말까지 이 메모로 정한다. 본인이 통화 중에 바꾼 내용을 바로 확인받기 위해서다.
 export function takeoverEndedNote(firstName: string, mission?: string | null) {
-  return `TAKEOVER ENDED: ${firstName} has finished speaking and you are ${firstName}'s assistant on this call again. The other person still works for the business you called. Everything said while you were quiet counts: treat whatever ${firstName} agreed to as settled, even if it differs from the Mission, and do not ask about it again. Original mission: ${
+  return `TAKEOVER ENDED: ${firstName} has finished speaking and you are ${firstName}'s assistant on this call again. The other person still works for the business you called. While you were quiet, both ${firstName} and the other person were talking, so lines shown as the other person's may be ${firstName}'s own words. Everything said then counts: treat whatever ${firstName} agreed to or changed as settled, even if it differs from the Mission, and do not ask about it again. Original mission: ${
     mission || "continue the request"
-  }. Ask only about mission items that are still open. If nothing is open, read back the final details once, wait for them to confirm, then say goodbye.`;
-}
-
-// 볼일이 끝난 뒤에도, 남은 뒤에도 어색하지 않은 복귀 멘트
-export function takeoverReturnLine(firstName: string) {
-  return `Hi, it's ${firstName}'s assistant again. Is there anything else you need from us?`;
+  }.
+Speak now, in one short turn. Start with "Hi, it's ${firstName}'s assistant again." Then do only the first of these that applies:
+1. ${firstName} changed or agreed to a detail: read back the updated final details in one sentence and ask "Is that right?"
+2. A mission item is still open: ask about that one item.
+3. Otherwise: ask "Is there anything else you need from us?"
+Never guess a detail you did not clearly hear; ask about it instead.`;
 }

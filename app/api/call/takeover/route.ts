@@ -4,7 +4,6 @@ import twilio from "twilio";
 import {
   getClientName,
   takeoverEndedNote,
-  takeoverReturnLine,
   takeoverStartedNote,
   type ProfileSnapshot,
 } from "../../../lib/assistant";
@@ -114,12 +113,8 @@ export async function POST(req: Request) {
             role: "system",
             content: takeoverEndedNote(firstName, callRow.mission_order),
           },
-          triggerResponseEnabled: false,
-        });
-        await ctl(controlUrl, {
-          type: "say",
-          content: takeoverReturnLine(firstName),
-          interruptAssistantEnabled: true,
+          // 메모를 넣는 즉시 AI가 복귀 인사와 바뀐 내용 확인을 말하게 한다.
+          triggerResponseEnabled: true,
         });
       }
     }

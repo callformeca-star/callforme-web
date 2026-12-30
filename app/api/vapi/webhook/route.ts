@@ -107,6 +107,7 @@ export async function POST(req: Request) {
         assistant: buildAssistant({
           systemPrompt: buildSystemPrompt(snap, activeCall),
           serverUrl: `${appUrl}/api/vapi/webhook`,
+          vocabulary: [activeCall.target_name, getClientName(snap).fullName],
         }),
       });
     }

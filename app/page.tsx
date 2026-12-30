@@ -683,7 +683,7 @@ export default function HomePage() {
                   rows={4}
                   value={missionOrder}
                   onChange={(e) => setMissionOrder(e.target.value)}
-                  placeholder="예: 다음 주 화요일 오전 일반 검진 예약 및 혈액검사 의뢰서 문의"
+                  placeholder="예: 다음 주 화요일 저녁 6시 4명 예약. 5시 반~7시 사이면 괜찮음. 땅콩 알러지 1명 있음"
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
                 />
               </div>
