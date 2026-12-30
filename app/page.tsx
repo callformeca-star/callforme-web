@@ -119,6 +119,7 @@ export default function HomePage() {
   const [takeoverLoading, setTakeoverLoading] = useState(false);
   // 발신 양식의 오류와 통화 중 오류는 보이는 자리가 달라 따로 둔다.
   const [formError, setFormError] = useState("");
+  const [formNotice, setFormNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
 
@@ -352,6 +353,31 @@ export default function HomePage() {
     box.setSelectionRange(next.caret, next.caret);
   }
 
+  // 지난 통화의 내용으로 양식을 채운다. "이번 주 금요일" 같은 말은 지금 기준으로 뜻이 달라지므로
+  // 바로 걸지 않고 본인이 날짜를 확인한 뒤 걸게 한다.
+  function handleRepeatCall(call: CallRecord) {
+    const draft = dropEmptyLines(missionOrder, scenario);
+    if (
+      draft &&
+      draft !== call.mission_order &&
+      !window.confirm("지금 적고 있던 내용이 지워져요. 지난 요청을 불러올까요?")
+    ) {
+      return;
+    }
+    flushSync(() => {
+      setScenarioType(getScenario(call.scenario_type).id);
+      setTargetName(call.target_name ?? "");
+      setTargetPhone(call.target_phone);
+      setMissionOrder(call.mission_order);
+      setFormError("");
+      setFormNotice("지난 요청을 불러왔어요. 날짜와 시간을 이번에 맞게 고친 뒤 전화를 걸어 주세요.");
+    });
+    const box = missionRef.current;
+    if (!box) return;
+    box.focus({ preventScroll: true });
+    box.scrollIntoView({ block: "center" });
+  }
+
   // 새 자막이 오면 마지막 줄이 보이게 한다.
   useEffect(() => {
     const box = captionsRef.current;
@@ -399,6 +425,7 @@ export default function HomePage() {
         setFormError(data.error || "발신 요청에 실패했습니다.");
       } else {
         setMissionOrder("");
+        setFormNotice("");
         const newCallId = data.call?.id;
         if (newCallId) {
           setSelectedCallId(newCallId);
@@ -736,6 +763,11 @@ export default function HomePage() {
               <label htmlFor="mission" className="field-label">
                 무엇을 부탁할까요?
               </label>
+              {formNotice && (
+                <p role="status" className="mb-2 rounded-xl bg-coral-soft p-3 text-sm font-semibold text-coral-deep">
+                  {formNotice}
+                </p>
+              )}
               <textarea
                 id="mission"
                 ref={missionRef}
@@ -907,34 +939,43 @@ export default function HomePage() {
             ) : (
               <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
                 {calls.map((c) => (
-                  <li key={c.id}>
+                  <li
+                    key={c.id}
+                    className={
+                      "flex items-center gap-2 rounded-2xl border-2 pr-3 transition " +
+                      (c.id === selectedCallId
+                        ? "border-coral bg-coral-soft"
+                        : "border-line hover:border-sun-400")
+                    }
+                  >
                     <button
                       type="button"
                       onClick={() => setSelectedCallId(c.id)}
                       aria-pressed={c.id === selectedCallId}
-                      className={
-                        "flex w-full items-center gap-3 rounded-2xl border-2 p-3 text-left transition " +
-                        (c.id === selectedCallId
-                          ? "border-coral bg-coral-soft"
-                          : "border-line hover:border-sun-400")
-                      }
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-3 text-left"
                     >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sun-100">
+                      <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-sun-100 sm:grid">
                         <ScenarioIcon id={c.scenario_type ?? ""} className="size-5" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-bold">{c.target_name || c.target_phone}</span>
                         <span className="block truncate text-sm text-soft">{c.mission_order}</span>
                       </span>
-                      <span
-                        className={
-                          "shrink-0 rounded-full px-2.5 py-0.5 text-sm font-semibold " +
-                          (c.status === "in-progress" ? "bg-leaf-soft text-leaf-deep" : "bg-page text-soft")
-                        }
-                      >
-                        {c.status === "in-progress" ? "통화 중" : "종료"}
-                      </span>
                     </button>
+                    {c.status === "in-progress" ? (
+                      <span className="shrink-0 rounded-full bg-leaf-soft px-2.5 py-0.5 text-sm font-semibold text-leaf-deep">
+                        통화 중
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleRepeatCall(c)}
+                        aria-label={`${c.target_name || c.target_phone}에 다시 부탁`}
+                        className="btn-quiet shrink-0"
+                      >
+                        다시 부탁
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
