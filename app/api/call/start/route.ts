@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
-import { hangUp, hasEarlierUnclaimedCall } from "../../../lib/calls";
+import { hangUp, hasEarlierUnclaimedCall, samePhone } from "../../../lib/calls";
+import { isOwner, overDailyLimit } from "../../../lib/beta";
+import { parseCanadianPhone } from "../../../lib/phone";
 
 export const maxDuration = 60;
 
@@ -55,11 +57,31 @@ export async function POST(req: Request) {
       }
     }
 
-    const formattedTargetPhone = targetPhone.startsWith("+")
-      ? targetPhone
-      : `+1${targetPhone.replace(/\D/g, "")}`;
-
     const callerNumber = process.env.TWILIO_CALLER_NUMBER || "+12362424499";
+    const parsed = parseCanadianPhone(targetPhone);
+    if (!parsed.ok) {
+      return NextResponse.json({ ok: false, error: parsed.error }, { status: 400 });
+    }
+    const formattedTargetPhone = parsed.phone;
+    if (samePhone(formattedTargetPhone, callerNumber)) {
+      return NextResponse.json(
+        { ok: false, error: "이 번호는 CallForMe가 쓰는 번호라 걸 수 없어요." },
+        { status: 400 }
+      );
+    }
+
+    if (!isOwner(req)) {
+      // 기본 프로필은 운영자 본인의 정보이므로, 프로필이 없는 외부인의 통화에는 쓰지 않는다.
+      if (!cleanTesterKey || !profileSnapshot) {
+        return NextResponse.json(
+          { ok: false, error: "먼저 내 프로필을 저장해 주세요. AI가 이 이름으로 전화합니다." },
+          { status: 400 }
+        );
+      }
+      const blocked = await overDailyLimit(supabase, cleanTesterKey, formattedTargetPhone);
+      if (blocked) return NextResponse.json({ ok: false, error: blocked }, { status: 429 });
+    }
+
     const appUrl =
       process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app";
 

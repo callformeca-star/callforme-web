@@ -13,6 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  // 페이스북과 카카오톡 링크 미리보기에 app/opengraph-image.png가 쓰인다.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app"),
   title: "CallForMe - 한국어로 부탁하면 AI가 영어로 전화해요",
   description: "병원 예약, 식당 예약, 고객센터 문의까지. 캐나다 한인을 위한 AI 전화 비서입니다.",
 };

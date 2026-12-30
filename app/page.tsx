@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { createClient } from "@supabase/supabase-js";
 import { Device, Call } from "@twilio/voice-sdk";
@@ -9,6 +9,7 @@ import FeedbackCard from "./components/FeedbackCard";
 import MissionHelper from "./components/MissionHelper";
 import ScenarioIcon from "./components/ScenarioIcon";
 import { addHintLine, dropEmptyLines, getScenario, SCENARIOS, type MissionHint } from "./lib/missionHints";
+import { readAdminKey } from "./lib/feedback";
 import { spellingFromName } from "./lib/spelling";
 
 const supabase = createClient(
@@ -110,7 +111,13 @@ function formatDuration(seconds: number) {
   return m > 0 ? `${m}분 ${rest}초` : `${rest}초`;
 }
 
+// 페이스북·카카오톡 안에서 열린 창은 마이크가 막혀 있는 경우가 많다.
+const isInAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|KAKAOTALK/i.test(navigator.userAgent);
+const noSubscribe = () => () => {};
+
 export default function HomePage() {
+  const inApp = useSyncExternalStore(noSubscribe, isInAppBrowser, () => false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [scenarioType, setScenarioType] = useState("medical_booking");
   const [targetName, setTargetName] = useState("");
   const [targetPhone, setTargetPhone] = useState("");
@@ -411,7 +418,11 @@ export default function HomePage() {
     try {
       const res = await fetch("/api/call/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          // 운영자가 /admin에 로그인한 브라우저에서는 하루 한도를 적용하지 않는다.
+          ...(readAdminKey() && { "x-admin-key": readAdminKey() }),
+        },
         body: JSON.stringify({
           testerKey,
           scenarioType,
@@ -555,6 +566,28 @@ export default function HomePage() {
             한국어로 부탁하세요.
             <br className="sm:hidden" /> 영어 전화는 AI가 할게요.
           </h1>
+          <p className="mt-2 max-w-2xl">
+            앱 설치도 회원가입도 없어요. 통화는 한국어 자막으로 지켜보고, 언제든 직접 말할 수 있어요.
+          </p>
+          {inApp && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 text-sm">
+              <p className="min-w-52 flex-1">
+                <b>사파리나 크롬에서 열어 주세요.</b> 페이스북이나 카카오톡 안에서는 마이크가 막혀, 통화에 직접
+                참여하지 못할 수 있어요.
+              </p>
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() =>
+                  navigator.clipboard
+                    ?.writeText(window.location.origin)
+                    .then(() => setLinkCopied(true), () => setLinkCopied(false))
+                }
+              >
+                {linkCopied ? "복사했어요" : "링크 복사"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -584,7 +617,7 @@ export default function HomePage() {
             {profileLoaded && profileEditing && (
               <form onSubmit={handleSaveProfile} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <p className="text-sm text-soft sm:col-span-2">
-                  AI가 이 정보로 본인을 대신해 통화합니다. SIN, PHN, 카드 번호는 입력하지 마세요.
+                  이름과 연락처만 있어도 돼요. 생년월일과 주소는 병원 예약처럼 필요할 때만 적어 주세요. SIN, PHN, 카드 번호는 입력하지 마세요.
                 </p>
                 <div className="sm:col-span-2">
                   <label htmlFor="profile-full_name" className="field-label">
@@ -633,7 +666,7 @@ export default function HomePage() {
                 </div>
                 <div>
                   <label htmlFor="profile-date_of_birth" className="field-label">
-                    생년월일
+                    생년월일 (선택)
                   </label>
                   <input
                     id="profile-date_of_birth"
@@ -660,7 +693,7 @@ export default function HomePage() {
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="profile-address" className="field-label">
-                    주소
+                    주소 (선택)
                   </label>
                   <input
                     id="profile-address"
@@ -793,6 +826,10 @@ export default function HomePage() {
                   ? `${targetName.trim()}에 전화 걸기`
                   : "전화 걸기"}
             </button>
+            <p className="text-sm text-soft">
+              무료 공개 테스트 중이라 하루 통화 수에 한도가 있어요. 통화는 녹음되고 글로 기록되며, 서비스를 고치기
+              위해 개발자가 내용을 확인할 수 있어요. 응급 상황에는 911에 직접 전화하세요.
+            </p>
           </form>
         </section>
 
@@ -932,6 +969,8 @@ export default function HomePage() {
             </p>
           </div>
 
+          <FeedbackCard callId={selectedCallId} testerKey={testerKey} />
+
           <div className="card">
             <h2 className="text-lg font-bold">지난 통화</h2>
             {calls.length === 0 ? (
@@ -982,7 +1021,6 @@ export default function HomePage() {
             )}
           </div>
 
-          <FeedbackCard callId={selectedCallId} />
         </section>
       </div>
     </main>

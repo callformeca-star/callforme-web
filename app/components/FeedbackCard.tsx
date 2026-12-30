@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ISSUE_OPTIONS, OUTCOME_OPTIONS, outcomeLabel } from "../lib/feedback";
 
 interface FeedbackItem {
   id: string;
@@ -12,22 +13,14 @@ interface FeedbackItem {
   created_at?: string;
 }
 
-const ISSUE_OPTIONS = [
-  { code: "TIMING_INTERRUPT", label: "말 끊김·끼어들기" },
-  { code: "INFO_ACCURACY", label: "이름·철자·날짜 오류" },
-  { code: "GUARDRAIL_ESCALATION", label: "본인 확인·개입 필요" },
-  { code: "STT_TTS_QUALITY", label: "음성 인식·억양 지연" },
-  { code: "SCENARIO_FLOW", label: "대화 흐름·마무리 아쉬움" },
-];
-
-const OUTCOME_OPTIONS = [
-  { value: "success", label: "성공" },
-  { value: "partial", label: "부분 성공" },
-  { value: "fail", label: "실패" },
-];
-
-export default function FeedbackCard({ callId }: { callId: string | null }) {
-  const [testerName, setTesterName] = useState("Dongwoo Go");
+export default function FeedbackCard({
+  callId,
+  testerKey,
+}: {
+  callId: string | null;
+  testerKey: string;
+}) {
+  const [testerName, setTesterName] = useState("");
   const [outcome, setOutcome] = useState("success");
   const [issueTags, setIssueTags] = useState<string[]>([]);
   const [comment, setComment] = useState("");
@@ -37,7 +30,7 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
 
   async function loadFeedbacks() {
     try {
-      const res = await fetch("/api/feedback", { cache: "no-store" });
+      const res = await fetch(`/api/feedback?testerKey=${encodeURIComponent(testerKey)}`, { cache: "no-store" });
       const data = await res.json();
       const list = data.feedbacks || data.data || (Array.isArray(data) ? data : []);
       if (Array.isArray(list)) {
@@ -49,8 +42,8 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
   }
 
   useEffect(() => {
-    loadFeedbacks();
-  }, []);
+    if (testerKey) loadFeedbacks();
+  }, [testerKey]);
 
   function toggleTag(code: string) {
     setIssueTags((prev) =>
@@ -68,12 +61,10 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           callId,
-          call_id: callId,
-          testerName: testerName.trim() || "Dongwoo Go",
-          tester_name: testerName.trim() || "Dongwoo Go",
+          testerKey,
+          testerName: testerName.trim(),
           outcome,
           issueTags,
-          issue_tags: issueTags,
           comment: comment.trim(),
         }),
       });
@@ -81,7 +72,7 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
       if (!res.ok || data.ok === false) {
         setNotice(data.error || "피드백 저장에 실패했습니다.");
       } else {
-        setNotice("피드백이 저장되었습니다.");
+        setNotice("고맙습니다. 의견이 개발자에게 전달됐어요.");
         setComment("");
         setIssueTags([]);
         await loadFeedbacks();
@@ -95,19 +86,20 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
 
   return (
     <div className="card space-y-4">
-      <h2 className="text-lg font-bold">피드백 남기기</h2>
+      <h2 className="text-lg font-bold">써보니 어떠셨나요?</h2>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="feedback-name" className="field-label">
-              테스터 이름
+              이름이나 별명 (선택)
             </label>
             <input
               id="feedback-name"
               type="text"
               value={testerName}
               onChange={(e) => setTesterName(e.target.value)}
+              placeholder="안 적으면 익명"
               className="field block"
             />
           </div>
@@ -169,7 +161,7 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
             rows={2}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="가장 어색했거나 좋았던 순간을 한 줄로 남겨주세요."
+            placeholder="좋았던 점, 불안했던 점, 다시 쓸 것 같은지 편하게 적어 주세요."
             className="field block"
           />
         </div>
@@ -185,13 +177,13 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
           disabled={saving}
           className="btn-quiet w-full py-3"
         >
-          {saving ? "저장 중..." : "피드백 저장"}
+          {saving ? "저장 중..." : "의견 보내기"}
         </button>
       </form>
 
       {feedbacks.length > 0 && (
         <div className="space-y-2 border-t border-line pt-4">
-          <h3 className="text-sm font-bold">최근 피드백</h3>
+          <h3 className="text-sm font-bold">내가 남긴 의견</h3>
           <div className="space-y-2">
             {feedbacks.map((fb) => (
               <div
@@ -201,7 +193,7 @@ export default function FeedbackCard({ callId }: { callId: string | null }) {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">{fb.tester_name || "익명"}</span>
                   <span className="text-soft">
-                    {OUTCOME_OPTIONS.find((o) => o.value === fb.outcome)?.label ?? fb.outcome}
+                    {outcomeLabel(fb.outcome)}
                   </span>
                 </div>
                 {fb.comment && <p className="text-soft">{fb.comment}</p>}
