@@ -1,3 +1,6 @@
+import { DEFAULT_LANG } from "../lang";
+import type { LangPack } from "../lang/types";
+
 // 음성 AI의 프롬프트와 타이밍 설정. 통화 품질에 관한 값은 모두 이 파일에서 관리한다.
 import { spellingFromName } from "./spelling";
 
@@ -125,7 +128,8 @@ export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
 export function buildSystemPrompt(
   snap: ProfileSnapshot | null,
   mission: CallMission,
-  now: Date = new Date()
+  now: Date = new Date(),
+  lang: LangPack = DEFAULT_LANG
 ) {
   const { fullName, firstName } = getClientName(snap);
   const none = "Not provided (treat as information you do not have)";
@@ -156,7 +160,7 @@ export function buildSystemPrompt(
 [Mission]
 Scenario: ${mission.scenario_type || "general"}
 Calling: ${mission.target_name || "the recipient"}
-Task (may be written in Korean; understand it, but speak only English): ${
+Task (may be written in ${lang.englishName}; understand it, but speak only English): ${
     mission.mission_order || "Assist politely with the request."
   }
 

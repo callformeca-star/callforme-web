@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLang } from "../lang/client";
 
 interface InstallPrompt extends Event {
   prompt: () => Promise<unknown>;
@@ -23,6 +24,7 @@ function detectDevice(): Device {
 const noSubscribe = () => () => {};
 
 export default function InstallCard() {
+  const t = useLang().text.install;
   const device = useSyncExternalStore<Device>(noSubscribe, detectDevice, () => null);
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
@@ -56,26 +58,25 @@ export default function InstallCard() {
 
   return (
     <div className="card">
-      <h2 className="text-lg font-bold">홈 화면에 두고 앱처럼 쓰기</h2>
+      <h2 className="text-lg font-bold">{t.title}</h2>
       {installed ? (
-        <p className="mt-2">홈 화면에 추가했어요. 다음부터는 아이콘을 눌러 여세요.</p>
+        <p className="mt-2">{t.done}</p>
       ) : prompt ? (
         <button type="button" onClick={install} className="btn-quiet mt-3 w-full py-3">
-          홈 화면에 추가
+          {t.add}
         </button>
       ) : device === "ios" ? (
         <>
           <ol className="mt-2 list-decimal space-y-1 pl-5">
-            <li>브라우저의 공유 버튼(네모에서 화살표가 나온 모양)을 누르세요.</li>
-            <li>&lsquo;홈 화면에 추가&rsquo;를 고르세요.</li>
+            <li>{t.ios1}</li>
+            <li>{t.ios2}</li>
           </ol>
           <p className="mt-2 text-sm text-soft">
-            공유 버튼이 안 보이면 점 세 개(⋯) 메뉴 안에 있어요. 홈 화면에서 처음 열면 프로필을 다시 적어야 할 수
-            있어요.
+            {t.iosNote}
           </p>
         </>
       ) : (
-        <p className="mt-2">브라우저 메뉴(⋮)에서 &lsquo;홈 화면에 추가&rsquo;를 고르세요.</p>
+        <p className="mt-2">{t.android}</p>
       )}
     </div>
   );

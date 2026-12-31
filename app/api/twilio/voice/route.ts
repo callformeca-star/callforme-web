@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
+import { callLang } from "../../../lang";
 import { hangUp } from "../../../lib/calls";
 
 const supabase = createClient(
@@ -12,16 +13,17 @@ const supabase = createClient(
 async function handleCustomerLegEnded(callSid: string, callStatus: string) {
   const { data: row } = await supabase
     .from("calls")
-    .select("id, status, summary_ko, vapi_participant_sid, user_participant_sid")
+    .select("*")
     .eq("customer_call_sid", callSid)
     .maybeSingle();
   if (!row) return;
 
+  const t = callLang(row).text.server;
   const missed: Record<string, string> = {
-    "no-answer": "상대방이 전화를 받지 않았습니다.",
-    busy: "상대방이 통화 중이었습니다.",
-    failed: "전화를 연결하지 못했습니다. 번호를 확인해 주세요.",
-    canceled: "연결되기 전에 통화가 취소되었습니다.",
+    "no-answer": t.noAnswer,
+    busy: t.lineBusy,
+    failed: t.failed,
+    canceled: t.canceled,
   };
   const update: Record<string, string> = {};
   if (row.status === "in-progress") update.status = "completed";

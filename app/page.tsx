@@ -7,10 +7,13 @@ import { Device, Call } from "@twilio/voice-sdk";
 import CallSteps from "./components/CallSteps";
 import FeedbackCard from "./components/FeedbackCard";
 import InstallCard from "./components/InstallCard";
+import LangPicker from "./components/LangPicker";
 import MissionHelper from "./components/MissionHelper";
 import ScenarioIcon from "./components/ScenarioIcon";
 import ShareButton from "./components/ShareButton";
-import { addHintLine, dropEmptyLines, getScenario, SCENARIOS, type MissionHint } from "./lib/missionHints";
+import { LANG_HEADER } from "./lang";
+import { useLang } from "./lang/client";
+import { addHintLine, dropEmptyLines, getScenario, listScenarios, type MissionHint } from "./lib/missionHints";
 import { readAdminKey } from "./lib/feedback";
 import { linkFor, readSource, recordVisit } from "./lib/source";
 import { spellingFromName } from "./lib/spelling";
@@ -43,26 +46,6 @@ interface CallMessage {
   translation_ko: string | null;
   created_at: string;
 }
-
-interface FeedbackRecord {
-  id: string;
-  call_id: string | null;
-  tester_name: string;
-  outcome: string;
-  issue_tags: string[] | null;
-  comment: string;
-  created_at: string;
-}
-
-const ISSUE_TAGS = [
-  { id: "TIMING_INTERRUPT", label: "TIMING_INTERRUPT(말 끊김·끼어들기)" },
-  { id: "INFO_ACCURACY", label: "INFO_ACCURACY(이름·철자·날짜 오류)" },
-  { id: "GUARDRAIL_ESCALATION", label: "GUARDRAIL_ESCALATION(본인 확인·개입 필요)" },
-  { id: "STT_TTS_QUALITY", label: "STT_TTS_QUALITY(음성 인식·억양 지연)" },
-  { id: "SCENARIO_FLOW", label: "SCENARIO_FLOW(대화 흐름·마무리 아쉬움)" },
-];
-
-const OUTCOMES = ["성공", "부분 성공", "실패"] as const;
 
 interface TesterProfile {
   full_name: string;
@@ -108,17 +91,14 @@ function toProfile(raw: Partial<Record<keyof TesterProfile, string | null>>): Te
   };
 }
 
-function formatDuration(seconds: number) {
-  const m = Math.floor(seconds / 60);
-  const rest = Math.round(seconds % 60);
-  return m > 0 ? `${m}분 ${rest}초` : `${rest}초`;
-}
-
 // 페이스북·카카오톡 안에서 열린 창은 마이크가 막혀 있는 경우가 많다.
 const isInAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|KAKAOTALK/i.test(navigator.userAgent);
 const noSubscribe = () => () => {};
 
 export default function HomePage() {
+  const lang = useLang();
+  const t = lang.text;
+  const jsonHeaders = { "Content-Type": "application/json", [LANG_HEADER]: lang.code };
   const inApp = useSyncExternalStore(noSubscribe, isInAppBrowser, () => false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [scenarioType, setScenarioType] = useState("medical_booking");
@@ -162,7 +142,7 @@ export default function HomePage() {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setProfileError("프로필을 불러오지 못했습니다. 새로고침해 주세요.");
+        setProfileError(t.profile.loadFailed);
         return;
       }
       if (json.profile?.full_name) {
@@ -174,7 +154,7 @@ export default function HomePage() {
       }
       setProfileLoaded(true);
     } catch {
-      setProfileError("프로필을 불러오지 못했습니다. 새로고침해 주세요.");
+      setProfileError(t.profile.loadFailed);
     }
   }
 
@@ -183,19 +163,19 @@ export default function HomePage() {
     if (!testerKey) return;
     setProfileError("");
     if (!/^[A-Za-z][A-Za-z\s.'-]*$/.test(profileForm.full_name.trim())) {
-      setProfileError("성명은 영문으로 입력해 주세요. 예: Minho Kim");
+      setProfileError(t.profile.needEnglish);
       return;
     }
     setProfileSaving(true);
     try {
       const res = await fetch("/api/profile", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: jsonHeaders,
         body: JSON.stringify({ testerKey, ...profileForm }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok || !json.profile) {
-        setProfileError(json.error || "프로필 저장에 실패했습니다.");
+        setProfileError(json.error || t.profile.saveFailed);
         return;
       }
       const saved = toProfile(json.profile);
@@ -204,7 +184,7 @@ export default function HomePage() {
       setProfileEditing(false);
       setFormError("");
     } catch {
-      setProfileError("네트워크 오류가 발생했습니다.");
+      setProfileError(t.networkError);
     } finally {
       setProfileSaving(false);
     }
@@ -251,7 +231,7 @@ export default function HomePage() {
       });
       const tokenData = await tokenRes.json();
       if (!tokenRes.ok || !tokenData.ok || !tokenData.token) {
-        setErrorMsg(tokenData.error || "브라우저 음성 토큰 발급 실패");
+        setErrorMsg(tokenData.error || t.call.tokenFailed);
         return;
       }
 
@@ -276,7 +256,7 @@ export default function HomePage() {
 
       connection.on("accept", () => {
         setBrowserJoined(true);
-        setStatusNotice("브라우저 마이크가 통화 룸에 연결되었습니다 (초기 음소거 상태).");
+        setStatusNotice(t.call.connected);
       });
 
       connection.on("disconnect", () => {
@@ -286,7 +266,7 @@ export default function HomePage() {
 
       activeConnectionRef.current = connection;
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "브라우저 음성 연결 오류");
+      setErrorMsg(err instanceof Error ? err.message : t.call.voiceFailed);
     }
   }
 
@@ -353,7 +333,7 @@ export default function HomePage() {
     };
   }, [selectedCallId, calls]);
 
-  const scenario = getScenario(scenarioType);
+  const scenario = getScenario(lang, scenarioType);
 
   function handlePickHint(hint: MissionHint) {
     const next = addHintLine(missionOrder, hint);
@@ -372,17 +352,17 @@ export default function HomePage() {
     if (
       draft &&
       draft !== call.mission_order &&
-      !window.confirm("지금 적고 있던 내용이 지워져요. 지난 요청을 불러올까요?")
+      !window.confirm(t.form.replaceDraft)
     ) {
       return;
     }
     flushSync(() => {
-      setScenarioType(getScenario(call.scenario_type).id);
+      setScenarioType(getScenario(lang, call.scenario_type).id);
       setTargetName(call.target_name ?? "");
       setTargetPhone(call.target_phone);
       setMissionOrder(call.mission_order);
       setFormError("");
-      setFormNotice("지난 요청을 불러왔어요. 날짜와 시간을 이번에 맞게 고친 뒤 전화를 걸어 주세요.");
+      setFormNotice(t.form.repeated);
     });
     const box = missionRef.current;
     if (!box) return;
@@ -405,17 +385,17 @@ export default function HomePage() {
 
     const mission = dropEmptyLines(missionOrder, scenario);
     if (!targetPhone.trim() || !mission) {
-      setFormError("수신 전화번호와 요청 내용을 입력해 주세요.");
+      setFormError(t.form.needInput);
       return;
     }
 
     // 프로필 없이 발신하면 서버가 기본 프로필(다른 사람 정보)로 통화하므로 막는다.
     if (!testerKey || !savedProfile) {
-      setFormError("먼저 내 프로필을 저장해 주세요. AI가 이 이름으로 전화합니다.");
+      setFormError(t.form.needProfile);
       return;
     }
     if (profileEditing) {
-      setFormError("수정 중인 프로필을 저장하거나 취소한 뒤 발신해 주세요.");
+      setFormError(t.form.finishProfile);
       return;
     }
 
@@ -424,7 +404,7 @@ export default function HomePage() {
       const res = await fetch("/api/call/start", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
+          ...jsonHeaders,
           // 운영자가 /admin에 로그인한 브라우저에서는 하루 한도를 적용하지 않는다.
           ...(readAdminKey() && { "x-admin-key": readAdminKey() }),
         },
@@ -438,7 +418,7 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setFormError(data.error || "발신 요청에 실패했습니다.");
+        setFormError(data.error || t.form.startFailed);
       } else {
         setMissionOrder("");
         setFormNotice("");
@@ -450,7 +430,7 @@ export default function HomePage() {
         await loadCalls();
       }
     } catch {
-      setFormError("네트워크 오류가 발생했습니다.");
+      setFormError(t.networkError);
     } finally {
       setSubmitting(false);
     }
@@ -467,23 +447,23 @@ export default function HomePage() {
 
       const res = await fetch("/api/call/takeover", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: jsonHeaders,
         body: JSON.stringify({ callId: selectedCallId }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "전환 처리에 실패했습니다.");
+        setErrorMsg(data.error || t.call.switchFailed);
       } else {
         const nextState = Boolean(data.isTakenOver);
         setIsTakenOver(nextState);
         setStatusNotice(
           nextState
-            ? "브라우저 마이크가 켜지고 AI가 음소거되었습니다. 직접 말씀하세요."
-            : "브라우저 마이크가 음소거되고 AI가 다시 대화를 이어받습니다."
+            ? t.call.tookOver
+            : t.call.gaveBack
         );
       }
     } catch {
-      setErrorMsg("개입·복귀 전환 중 오류가 발생했습니다.");
+      setErrorMsg(t.call.switchError);
     } finally {
       setTakeoverLoading(false);
     }
@@ -506,32 +486,36 @@ export default function HomePage() {
     try {
       const res = await fetch("/api/call/end", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: jsonHeaders,
         body: JSON.stringify({ callId: selectedCallId }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setErrorMsg(data.error || "통화 종료 처리에 실패했습니다.");
+        setErrorMsg(data.error || t.call.endFailed);
       } else {
         if (activeConnectionRef.current) {
           activeConnectionRef.current.disconnect();
           activeConnectionRef.current = null;
         }
         setIsTakenOver(false);
-        setStatusNotice("통화가 종료되었습니다. AI 복귀 멘트 없이 마무리되었습니다.");
+        setStatusNotice(t.call.ended);
         await loadCalls();
       }
     } catch {
-      setErrorMsg("네트워크 오류가 발생했습니다.");
+      setErrorMsg(t.networkError);
     } finally {
       setEndingCall(false);
     }
   }
 
   function renderSpeakerLabel(speaker: CallMessage["speaker"]) {
-    if (speaker === "ai") return "AI 비서";
-    if (speaker === "user") return savedProfile ? `본인 (${savedProfile.full_name})` : "본인";
-    return "상대방";
+    if (speaker === "ai") return t.call.ai;
+    if (speaker === "user") return savedProfile ? t.call.meNamed(savedProfile.full_name) : t.call.me;
+    return t.call.remote;
+  }
+
+  function duration(seconds: number) {
+    return t.call.duration(Math.floor(seconds / 60), Math.round(seconds % 60));
   }
 
   const inProgress = selectedCall?.status === "in-progress";
@@ -565,36 +549,36 @@ export default function HomePage() {
             </p>
             <div className="flex flex-wrap items-center justify-end gap-2 text-sm font-semibold">
               {browserJoined && (
-                <span className="rounded-full bg-leaf px-3 py-1 text-white">통화 소리 연결됨</span>
+                <span className="rounded-full bg-leaf px-3 py-1 text-white">{t.hero.soundOn}</span>
               )}
               <span className="rounded-full bg-white px-3 py-1">
-                {savedProfile ? `${savedProfile.full_name} 이름으로 전화해요` : "프로필 등록 필요"}
+                {savedProfile ? t.hero.callingAs(savedProfile.full_name) : t.hero.needProfile}
               </span>
+              <LangPicker />
             </div>
           </header>
           <h1 className="pt-4 text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">
-            한국어로 부탁하세요.
-            <br className="sm:hidden" /> 영어 전화는 AI가 할게요.
+            {t.hero.title1}
+            <br className="sm:hidden" /> {t.hero.title2}
           </h1>
           <p className="mt-2 max-w-2xl">
-            앱 설치도 회원가입도 없어요. 통화는 한국어 자막으로 지켜보고, 언제든 직접 말할 수 있어요.
+            {t.hero.lead}
           </p>
           {inApp && (
             <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 text-sm">
               <p className="min-w-52 flex-1">
-                <b>사파리나 크롬에서 열어 주세요.</b> 페이스북이나 카카오톡 안에서는 마이크가 막혀, 통화에 직접
-                참여하지 못할 수 있어요.
+                <b>{t.hero.inAppTitle}</b> {t.hero.inAppBody}
               </p>
               <button
                 type="button"
                 className="btn-quiet"
                 onClick={() =>
                   navigator.clipboard
-                    ?.writeText(linkFor(window.location.origin, readSource()))
+                    ?.writeText(linkFor(window.location.origin, readSource(), lang))
                     .then(() => setLinkCopied(true), () => setLinkCopied(false))
                 }
               >
-                {linkCopied ? "복사했어요" : "링크 복사"}
+                {linkCopied ? t.hero.copied : t.hero.copyLink}
               </button>
             </div>
           )}
@@ -606,7 +590,7 @@ export default function HomePage() {
           <div className="card">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-lg font-bold">내 프로필</h2>
+                <h2 className="text-lg font-bold">{t.profile.title}</h2>
                 {savedProfile && !profileEditing && (
                   <p className="text-sm text-soft">
                     {[savedProfile.full_name, savedProfile.phone_number].filter(Boolean).join(" · ")}
@@ -615,23 +599,23 @@ export default function HomePage() {
               </div>
               {savedProfile && !profileEditing && (
                 <button type="button" onClick={() => setProfileEditing(true)} className="btn-quiet">
-                  수정
+                  {t.profile.edit}
                 </button>
               )}
             </div>
 
             {!profileLoaded && !profileError && (
-              <p className="mt-2 text-sm text-soft">프로필을 불러오는 중...</p>
+              <p className="mt-2 text-sm text-soft">{t.profile.loading}</p>
             )}
 
             {profileLoaded && profileEditing && (
               <form onSubmit={handleSaveProfile} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <p className="text-sm text-soft sm:col-span-2">
-                  이름과 연락처만 있어도 돼요. 생년월일과 주소는 병원 예약처럼 필요할 때만 적어 주세요. SIN, PHN, 카드 번호는 입력하지 마세요.
+                  {t.profile.guide}
                 </p>
                 <div className="sm:col-span-2">
                   <label htmlFor="profile-full_name" className="field-label">
-                    영문 성명 (이름 성 순서)
+                    {t.profile.fullName}
                   </label>
                   <input
                     id="profile-full_name"
@@ -640,13 +624,13 @@ export default function HomePage() {
                     onChange={(e) =>
                       setProfileForm({ ...profileForm, full_name: e.target.value, ...spellingFromName(e.target.value) })
                     }
-                    placeholder="예: Minho Kim"
+                    placeholder={t.profile.fullNameExample}
                     className="field"
                   />
                 </div>
                 <div>
                   <label htmlFor="profile-first_name_spelling" className="field-label">
-                    이름 철자 (자동)
+                    {t.profile.firstSpelling}
                   </label>
                   <input
                     id="profile-first_name_spelling"
@@ -655,13 +639,13 @@ export default function HomePage() {
                     onChange={(e) =>
                       setProfileForm({ ...profileForm, first_name_spelling: e.target.value })
                     }
-                    placeholder="M-I-N-H-O"
+                    placeholder={t.profile.firstSpellingExample}
                     className="field"
                   />
                 </div>
                 <div>
                   <label htmlFor="profile-last_name_spelling" className="field-label">
-                    성 철자 (자동)
+                    {t.profile.lastSpelling}
                   </label>
                   <input
                     id="profile-last_name_spelling"
@@ -670,26 +654,26 @@ export default function HomePage() {
                     onChange={(e) =>
                       setProfileForm({ ...profileForm, last_name_spelling: e.target.value })
                     }
-                    placeholder="K-I-M"
+                    placeholder={t.profile.lastSpellingExample}
                     className="field"
                   />
                 </div>
                 <div>
                   <label htmlFor="profile-date_of_birth" className="field-label">
-                    생년월일 (선택)
+                    {t.profile.birth}
                   </label>
                   <input
                     id="profile-date_of_birth"
                     type="text"
                     value={profileForm.date_of_birth}
                     onChange={(e) => setProfileForm({ ...profileForm, date_of_birth: e.target.value })}
-                    placeholder="예: March 3, 1990"
+                    placeholder={t.profile.birthExample}
                     className="field"
                   />
                 </div>
                 <div>
                   <label htmlFor="profile-phone_number" className="field-label">
-                    연락받을 전화번호
+                    {t.profile.phone}
                   </label>
                   <input
                     id="profile-phone_number"
@@ -697,26 +681,26 @@ export default function HomePage() {
                     inputMode="tel"
                     value={profileForm.phone_number}
                     onChange={(e) => setProfileForm({ ...profileForm, phone_number: e.target.value })}
-                    placeholder="예: 604-555-0123"
+                    placeholder={t.profile.phoneExample}
                     className="field"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label htmlFor="profile-address" className="field-label">
-                    주소 (선택)
+                    {t.profile.address}
                   </label>
                   <input
                     id="profile-address"
                     type="text"
                     value={profileForm.address}
                     onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                    placeholder="예: 123 Main Street, Richmond, BC"
+                    placeholder={t.profile.addressExample}
                     className="field"
                   />
                 </div>
                 <div className="flex gap-2 sm:col-span-2">
                   <button type="submit" disabled={profileSaving} className="btn-main flex-1">
-                    {profileSaving ? "저장 중..." : "프로필 저장"}
+                    {profileSaving ? t.profile.saving : t.profile.save}
                   </button>
                   {savedProfile && (
                     <button
@@ -728,7 +712,7 @@ export default function HomePage() {
                       }}
                       className="btn-quiet"
                     >
-                      취소
+                      {t.profile.cancel}
                     </button>
                   )}
                 </div>
@@ -744,9 +728,9 @@ export default function HomePage() {
 
           <form onSubmit={handleStartCall} className="card space-y-5">
             <fieldset>
-              <legend className="mb-3 text-lg font-bold">어떤 전화인가요?</legend>
+              <legend className="mb-3 text-lg font-bold">{t.form.scenario}</legend>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {SCENARIOS.map((item) => (
+                {listScenarios(lang).map((item) => (
                   <label
                     key={item.id}
                     className={
@@ -775,20 +759,20 @@ export default function HomePage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="target-name" className="field-label">
-                  어디에 걸까요?
+                  {t.form.where}
                 </label>
                 <input
                   id="target-name"
                   type="text"
                   value={targetName}
                   onChange={(e) => setTargetName(e.target.value)}
-                  placeholder="업체명 (영문)"
+                  placeholder={t.form.whereExample}
                   className="field"
                 />
               </div>
               <div>
                 <label htmlFor="target-phone" className="field-label">
-                  전화번호
+                  {t.form.phone}
                 </label>
                 <input
                   id="target-phone"
@@ -796,7 +780,7 @@ export default function HomePage() {
                   inputMode="tel"
                   value={targetPhone}
                   onChange={(e) => setTargetPhone(e.target.value)}
-                  placeholder="예: 604-555-0123"
+                  placeholder={t.form.phoneExample}
                   className="field"
                 />
               </div>
@@ -804,7 +788,7 @@ export default function HomePage() {
 
             <div>
               <label htmlFor="mission" className="field-label">
-                무엇을 부탁할까요?
+                {t.form.mission}
               </label>
               {formNotice && (
                 <p role="status" className="mb-2 rounded-xl bg-coral-soft p-3 text-sm font-semibold text-coral-deep">
@@ -831,14 +815,13 @@ export default function HomePage() {
 
             <button type="submit" disabled={submitting} className="btn-main w-full text-lg">
               {submitting
-                ? "전화 거는 중..."
+                ? t.form.calling
                 : targetName.trim()
-                  ? `${targetName.trim()}에 전화 걸기`
-                  : "전화 걸기"}
+                  ? t.form.callTo(targetName.trim())
+                  : t.form.call}
             </button>
             <p className="text-sm text-soft">
-              무료 공개 테스트 중이라 하루 통화 수에 한도가 있어요. 통화는 녹음되고 글로 기록되며, 서비스를 고치기
-              위해 개발자가 내용을 확인할 수 있어요. 어느 링크로 오셨는지도 기록돼요. 응급 상황에는 911에 직접 전화하세요.
+              {t.form.notice}
             </p>
           </form>
         </section>
@@ -848,13 +831,13 @@ export default function HomePage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-lg font-bold">
-                  {selectedCall ? selectedCall.target_name || selectedCall.target_phone : "통화 화면"}
+                  {selectedCall ? selectedCall.target_name || selectedCall.target_phone : t.call.title}
                 </h2>
                 {selectedCall && (
                   <p className="text-sm text-soft">
-                    수신 번호 {selectedCall.target_phone}
+                    {t.call.to(selectedCall.target_phone)}
                     {selectedCall.duration_seconds != null &&
-                      ` · ${formatDuration(selectedCall.duration_seconds)}`}
+                      ` · ${duration(selectedCall.duration_seconds)}`}
                   </p>
                 )}
               </div>
@@ -870,7 +853,7 @@ export default function HomePage() {
                       : "border border-line bg-white text-soft hover:bg-berry-soft")
                   }
                 >
-                  {endingCall ? "종료 중..." : "통화 종료"}
+                  {endingCall ? t.call.ending : t.call.end}
                 </button>
               )}
             </div>
@@ -879,7 +862,7 @@ export default function HomePage() {
 
             {needsMe && (
               <div role="alert" className="rounded-2xl border-2 border-coral bg-coral-soft p-4 font-bold text-coral-deep">
-                AI가 본인 확인을 기다리고 있어요. &quot;대화 참여하기&quot;를 눌러 직접 답해 주세요.
+                {t.call.needsMe}
               </div>
             )}
 
@@ -902,10 +885,10 @@ export default function HomePage() {
               {messages.length === 0 ? (
                 <p className="flex h-full items-center justify-center px-6 text-center text-soft">
                   {inProgress
-                    ? "상대방이 받으면 대화가 한국어로 보여요."
+                    ? t.call.ringing
                     : selectedCall
-                      ? "이 통화에는 기록된 대화가 없어요."
-                      : "전화를 걸면 대화가 여기에 한국어로 보여요. 언제든 직접 끼어들어 말할 수 있어요."}
+                      ? t.call.noTalk
+                      : t.call.empty}
                 </p>
               ) : (
                 messages.map((m) => {
@@ -954,27 +937,27 @@ export default function HomePage() {
                   }
                 >
                   {takeoverLoading
-                    ? "전환 중..."
+                    ? t.call.switching
                     : isTakenOver
-                      ? "AI에게 넘기기"
-                      : "대화 참여하기 (직접 말하기)"}
+                      ? t.call.handBack
+                      : t.call.join}
                 </button>
                 <button
                   type="button"
                   onClick={() => joinBrowserConference(selectedCallId)}
                   className="btn-quiet"
                 >
-                  {browserJoined ? "소리 다시 연결" : "통화 소리 듣기"}
+                  {browserJoined ? t.call.reconnect : t.call.listen}
                 </button>
               </div>
             )}
           </div>
 
           <div className="card">
-            <h2 className="text-lg font-bold">통화 결과</h2>
+            <h2 className="text-lg font-bold">{t.result.title}</h2>
             <p className="mt-2 whitespace-pre-line leading-relaxed">
               {selectedCall?.summary_ko || (
-                <span className="text-soft">통화가 끝나면 한국어로 요약해 드려요.</span>
+                <span className="text-soft">{t.result.empty}</span>
               )}
             </p>
             {talked && <ShareButton />}
@@ -983,9 +966,9 @@ export default function HomePage() {
           <FeedbackCard callId={selectedCallId} testerKey={testerKey} />
 
           <div className="card">
-            <h2 className="text-lg font-bold">지난 통화</h2>
+            <h2 className="text-lg font-bold">{t.history.title}</h2>
             {calls.length === 0 ? (
-              <p className="mt-2 text-soft">아직 통화가 없어요.</p>
+              <p className="mt-2 text-soft">{t.history.empty}</p>
             ) : (
               <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
                 {calls.map((c) => (
@@ -1014,16 +997,16 @@ export default function HomePage() {
                     </button>
                     {c.status === "in-progress" ? (
                       <span className="shrink-0 rounded-full bg-leaf-soft px-2.5 py-0.5 text-sm font-semibold text-leaf-deep">
-                        통화 중
+                        {t.history.inProgress}
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleRepeatCall(c)}
-                        aria-label={`${c.target_name || c.target_phone}에 다시 부탁`}
+                        aria-label={t.history.againTo(c.target_name || c.target_phone)}
                         className="btn-quiet shrink-0"
                       >
-                        다시 부탁
+                        {t.history.again}
                       </button>
                     )}
                   </li>

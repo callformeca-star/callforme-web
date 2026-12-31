@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
+import { langOf } from "../../../lang";
 import { hangUp } from "../../../lib/calls";
 
 export async function POST(req: Request) {
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
 
     if (failed > 0) {
       return NextResponse.json(
-        { ok: false, error: "일부 회선이 끊기지 않았습니다. 통화 종료를 다시 눌러 주세요." },
+        { ok: false, error: langOf(req).text.server.endPartly },
         { status: 502 }
       );
     }

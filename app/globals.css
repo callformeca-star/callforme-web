@@ -36,9 +36,12 @@ body {
   background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  /* 한글이 단어 중간에서 줄바꿈되지 않게 한다. */
-  word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* 한글이 단어 중간에서 줄바꿈되지 않게 한다. */
+:lang(ko) body {
+  word-break: keep-all;
 }
 
 button:not(:disabled) {

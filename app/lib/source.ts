@@ -1,3 +1,6 @@
+import { DEFAULT_LANG } from "../lang";
+import type { LangPack } from "../lang/types";
+
 // 테스터가 어느 링크로 들어왔는지 구분한다. 공유할 때 주소 뒤에 ?from=이름 을 붙인다.
 export const CHANNELS: Record<string, string> = {
   people: "지인 부탁",
@@ -26,8 +29,14 @@ export function sourceLabel(source: string) {
   return rest.length && Object.hasOwn(CHANNELS, head) ? `${CHANNELS[head]} (${rest.join("-")})` : source;
 }
 
-export const linkFor = (origin: string, source: string) =>
-  source === "direct" || source === "app" ? origin : `${origin}/?from=${source}`;
+// 한국어가 아닌 화면에서 만든 링크는 받는 사람에게도 같은 언어로 열린다.
+export function linkFor(origin: string, source: string, lang: LangPack = DEFAULT_LANG) {
+  const query = new URLSearchParams();
+  if (source !== "direct" && source !== "app") query.set("from", source);
+  if (lang !== DEFAULT_LANG) query.set("lang", lang.code);
+  const text = query.toString();
+  return text ? `${origin}/?${text}` : origin;
+}
 
 const SOURCE_STORAGE = "callforme_source";
 const SENT_STORAGE = "callforme_visit_sent";

@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import ChannelsCard from "../components/ChannelsCard";
 import type { ChannelRow } from "../lib/channelStats";
-import { ADMIN_KEY_STORAGE, issueLabel, OUTCOME_OPTIONS, outcomeLabel, readAdminKey } from "../lib/feedback";
+import { ADMIN_KEY_STORAGE, issueLabel, outcomeLabel, OUTCOMES, readAdminKey } from "../lib/feedback";
 
 interface Item {
   id: string;
@@ -138,7 +138,7 @@ export default function AdminPage() {
           <ChannelsCard channels={data.channels} needsTable={data.needsTable} />
 
           <div className="flex flex-wrap gap-2">
-            {[{ value: "all", label: "전체" }, ...OUTCOME_OPTIONS].map((o) => (
+            {[{ value: "all", label: "전체" }, ...OUTCOMES.map((value) => ({ value, label: outcomeLabel(value) }))].map((o) => (
               <button
                 key={o.value}
                 type="button"
@@ -182,7 +182,7 @@ export default function AdminPage() {
               </p>
 
               {!!f.issue_tags?.length && (
-                <p className="text-sm font-semibold text-coral-deep">{f.issue_tags.map(issueLabel).join(", ")}</p>
+                <p className="text-sm font-semibold text-coral-deep">{f.issue_tags.map((tag) => issueLabel(tag)).join(", ")}</p>
               )}
 
               {f.call && (

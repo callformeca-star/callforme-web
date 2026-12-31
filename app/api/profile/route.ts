@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { langOf } from "../../lang";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
 
     if (!testerKey || !full_name) {
       return NextResponse.json(
-        { ok: false, error: "testerKey와 영문 성명이 필요합니다." },
+        { ok: false, error: langOf(req).text.server.needName },
         { status: 400 }
       );
     }

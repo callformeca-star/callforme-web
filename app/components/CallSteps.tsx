@@ -1,10 +1,13 @@
-const STEPS = ["전화 거는 중", "대화 중", "통화 끝", "요약 완료"];
+"use client";
+
+import { useLang } from "../lang/client";
 
 // current: 지금 단계(0부터). 요약까지 끝나면 4를 넘겨 모두 완료로 표시한다.
 export default function CallSteps({ current }: { current: number }) {
+  const t = useLang().text.call;
   return (
-    <ol className="grid grid-cols-4" aria-label="통화 진행 단계">
-      {STEPS.map((label, i) => {
+    <ol className="grid grid-cols-4" aria-label={t.stepsLabel}>
+      {t.steps.map((label, i) => {
         const done = i < current;
         const now = i === current;
         return (

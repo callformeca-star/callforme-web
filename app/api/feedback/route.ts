@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { langOf } from "../../lang";
+import { OUTCOMES } from "../../lib/feedback";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
-
-const OUTCOMES = ["success", "partial", "fail"];
 
 // 본인이 남긴 피드백만 보여 준다. 전체 목록은 운영자 화면(/admin)에서만 볼 수 있다.
 export async function GET(req: Request) {
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   try {
     const { callId, testerKey, testerName, outcome, issueTags, comment } = await req.json();
     if (!OUTCOMES.includes(outcome)) {
-      return NextResponse.json({ ok: false, error: "목표 달성 여부를 선택해 주세요." }, { status: 400 });
+      return NextResponse.json({ ok: false, error: langOf(req).text.server.needOutcome }, { status: 400 });
     }
 
     // 남의 통화에는 피드백을 붙이지 못하게 한다.
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       .from("call_feedbacks")
       .insert({
         call_id: ownCallId,
-        tester_name: String(testerName ?? "").trim().slice(0, 40) || "익명",
+        tester_name: String(testerName ?? "").trim().slice(0, 40) || langOf(req).text.feedback.anonymous,
         outcome,
         issue_tags: Array.isArray(issueTags) ? issueTags.map(String).slice(0, 10) : [],
         comment: String(comment ?? "").trim().slice(0, 2000),

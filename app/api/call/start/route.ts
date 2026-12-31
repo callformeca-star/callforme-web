@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
 import { hangUp, hasEarlierUnclaimedCall, samePhone } from "../../../lib/calls";
 import { isOwner, overDailyLimit } from "../../../lib/beta";
+import { callLangColumn, langOf } from "../../../lang";
 import { parseCanadianPhone } from "../../../lib/phone";
 
 export const maxDuration = 60;
@@ -23,6 +24,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function POST(req: Request) {
   let callId: string | null = null;
   let customerSid: string | null = null;
+  const lang = langOf(req);
+  const t = lang.text;
   try {
     const body = await req.json();
     const {
@@ -60,12 +63,12 @@ export async function POST(req: Request) {
     const callerNumber = process.env.TWILIO_CALLER_NUMBER || "+12362424499";
     const parsed = parseCanadianPhone(targetPhone);
     if (!parsed.ok) {
-      return NextResponse.json({ ok: false, error: parsed.error }, { status: 400 });
+      return NextResponse.json({ ok: false, error: t.server[parsed.reason] }, { status: 400 });
     }
     const formattedTargetPhone = parsed.phone;
     if (samePhone(formattedTargetPhone, callerNumber)) {
       return NextResponse.json(
-        { ok: false, error: "이 번호는 CallForMe가 쓰는 번호라 걸 수 없어요." },
+        { ok: false, error: t.server.ownNumber },
         { status: 400 }
       );
     }
@@ -74,11 +77,11 @@ export async function POST(req: Request) {
       // 기본 프로필은 운영자 본인의 정보이므로, 프로필이 없는 외부인의 통화에는 쓰지 않는다.
       if (!cleanTesterKey || !profileSnapshot) {
         return NextResponse.json(
-          { ok: false, error: "먼저 내 프로필을 저장해 주세요. AI가 이 이름으로 전화합니다." },
+          { ok: false, error: t.form.needProfile },
           { status: 400 }
         );
       }
-      const blocked = await overDailyLimit(supabase, cleanTesterKey, formattedTargetPhone);
+      const blocked = await overDailyLimit(supabase, cleanTesterKey, formattedTargetPhone, t.server);
       if (blocked) return NextResponse.json({ ok: false, error: blocked }, { status: 429 });
     }
 
@@ -103,6 +106,7 @@ export async function POST(req: Request) {
         mission_order: missionOrder,
         status: "in-progress",
         is_taken_over: false,
+        ...callLangColumn(lang),
       })
       .select()
       .single();
@@ -122,10 +126,10 @@ export async function POST(req: Request) {
       if (Date.now() > deadline) {
         await supabase
           .from("calls")
-          .update({ status: "completed", summary_ko: "다른 통화를 연결하는 중이라 발신하지 않았습니다." })
+          .update({ status: "completed", summary_ko: t.server.busyLineSummary })
           .eq("id", callRecord.id);
         return NextResponse.json(
-          { ok: false, error: "다른 통화를 연결하는 중입니다. 잠시 후 다시 시도해 주세요." },
+          { ok: false, error: t.server.busyLine },
           { status: 503 }
         );
       }
@@ -178,7 +182,7 @@ export async function POST(req: Request) {
     if (callId) {
       await supabase
         .from("calls")
-        .update({ status: "completed", summary_ko: "발신에 실패했습니다." })
+        .update({ status: "completed", summary_ko: t.server.startFailedSummary })
         .eq("id", callId);
     }
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

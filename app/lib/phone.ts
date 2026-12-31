@@ -5,20 +5,17 @@ const CANADA =
 const TOLL_FREE = "800 833 844 855 866 877 888";
 const ALLOWED = new Set(`${CANADA} ${TOLL_FREE}`.split(" "));
 
-export type PhoneResult = { ok: true; phone: string } | { ok: false; error: string };
+export type PhoneResult = { ok: true; phone: string } | { ok: false; reason: "phoneInvalid" | "phoneForeign" };
 
 export function parseCanadianPhone(raw: unknown): PhoneResult {
   const text = String(raw ?? "").trim();
   const digits = text.replace(/\D/g, "");
-  const foreign = {
-    ok: false as const,
-    error: "테스트 기간에는 캐나다 번호와 1-800 같은 무료 번호로만 걸 수 있어요.",
-  };
+  const foreign = { ok: false, reason: "phoneForeign" } as const;
   if ((text.startsWith("+") && !digits.startsWith("1")) || digits.startsWith("011")) return foreign;
 
   const ten = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
   if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(ten)) {
-    return { ok: false, error: "전화번호 10자리를 확인해 주세요. 예: 604-555-0123" };
+    return { ok: false, reason: "phoneInvalid" };
   }
   if (!ALLOWED.has(ten.slice(0, 3))) return foreign;
   return { ok: true, phone: `+1${ten}` };

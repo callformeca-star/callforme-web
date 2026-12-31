@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
+import { langOf } from "../../../lang";
 import {
   getClientName,
   takeoverEndedNote,
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
 
       if (conferences.length === 0) {
         return NextResponse.json(
-          { ok: false, error: "진행 중인 컨퍼런스 룸이 없습니다. 먼저 전화 걸기를 시작해 주세요." },
+          { ok: false, error: langOf(req).text.server.noRoom },
           { status: 400 }
         );
       }

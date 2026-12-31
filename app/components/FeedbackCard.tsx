@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ISSUE_OPTIONS, OUTCOME_OPTIONS, outcomeLabel } from "../lib/feedback";
+import { LANG_HEADER } from "../lang";
+import { useLang } from "../lang/client";
+import { ISSUE_CODES, outcomeLabel, OUTCOMES } from "../lib/feedback";
 
 interface FeedbackItem {
   id: string;
@@ -20,6 +22,8 @@ export default function FeedbackCard({
   callId: string | null;
   testerKey: string;
 }) {
+  const lang = useLang();
+  const t = lang.text.feedback;
   const [testerName, setTesterName] = useState("");
   const [outcome, setOutcome] = useState("success");
   const [issueTags, setIssueTags] = useState<string[]>([]);
@@ -58,7 +62,7 @@ export default function FeedbackCard({
     try {
       const res = await fetch("/api/feedback", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", [LANG_HEADER]: lang.code },
         body: JSON.stringify({
           callId,
           testerKey,
@@ -70,15 +74,15 @@ export default function FeedbackCard({
       });
       const data = await res.json();
       if (!res.ok || data.ok === false) {
-        setNotice(data.error || "피드백 저장에 실패했습니다.");
+        setNotice(data.error || t.failed);
       } else {
-        setNotice("고맙습니다. 의견이 개발자에게 전달됐어요.");
+        setNotice(t.sent);
         setComment("");
         setIssueTags([]);
         await loadFeedbacks();
       }
     } catch {
-      setNotice("네트워크 오류가 발생했습니다.");
+      setNotice(lang.text.networkError);
     } finally {
       setSaving(false);
     }
@@ -86,41 +90,41 @@ export default function FeedbackCard({
 
   return (
     <div className="card space-y-4">
-      <h2 className="text-lg font-bold">써보니 어떠셨나요?</h2>
+      <h2 className="text-lg font-bold">{t.title}</h2>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="feedback-name" className="field-label">
-              이름이나 별명 (선택)
+              {t.name}
             </label>
             <input
               id="feedback-name"
               type="text"
               value={testerName}
               onChange={(e) => setTesterName(e.target.value)}
-              placeholder="안 적으면 익명"
+              placeholder={t.nameExample}
               className="field block"
             />
           </div>
 
           <div>
-            <p className="field-label">부탁한 일이 됐나요?</p>
+            <p className="field-label">{t.outcome}</p>
             <div className="grid grid-cols-3 gap-1.5">
-              {OUTCOME_OPTIONS.map((opt) => (
+              {OUTCOMES.map((value) => (
                 <button
-                  key={opt.value}
+                  key={value}
                   type="button"
-                  aria-pressed={outcome === opt.value}
-                  onClick={() => setOutcome(opt.value)}
+                  aria-pressed={outcome === value}
+                  onClick={() => setOutcome(value)}
                   className={
                     "rounded-xl border-2 py-2 text-sm font-semibold transition " +
-                    (outcome === opt.value
+                    (outcome === value
                       ? "border-coral bg-coral-soft text-coral-deep"
                       : "border-line hover:border-sun-400")
                   }
                 >
-                  {opt.label}
+                  {t.outcomes[value]}
                 </button>
               ))}
             </div>
@@ -128,16 +132,16 @@ export default function FeedbackCard({
         </div>
 
         <div>
-          <p className="field-label">아쉬웠던 점 (여러 개 선택 가능)</p>
+          <p className="field-label">{t.issue}</p>
           <div className="flex flex-wrap gap-2">
-            {ISSUE_OPTIONS.map((tag) => {
-              const active = issueTags.includes(tag.code);
+            {ISSUE_CODES.map((code) => {
+              const active = issueTags.includes(code);
               return (
                 <button
-                  key={tag.code}
+                  key={code}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => toggleTag(tag.code)}
+                  onClick={() => toggleTag(code)}
                   className={
                     "rounded-full border-2 px-3 py-1.5 text-sm font-semibold transition " +
                     (active
@@ -145,7 +149,7 @@ export default function FeedbackCard({
                       : "border-line hover:border-sun-400")
                   }
                 >
-                  {tag.label}
+                  {t.issues[code]}
                 </button>
               );
             })}
@@ -154,14 +158,14 @@ export default function FeedbackCard({
 
         <div>
           <label htmlFor="feedback-comment" className="field-label">
-            한 줄 의견
+            {t.comment}
           </label>
           <textarea
             id="feedback-comment"
             rows={2}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="좋았던 점, 불안했던 점, 다시 쓸 것 같은지 편하게 적어 주세요."
+            placeholder={t.commentExample}
             className="field block"
           />
         </div>
@@ -177,13 +181,13 @@ export default function FeedbackCard({
           disabled={saving}
           className="btn-quiet w-full py-3"
         >
-          {saving ? "저장 중..." : "의견 보내기"}
+          {saving ? t.sending : t.send}
         </button>
       </form>
 
       {feedbacks.length > 0 && (
         <div className="space-y-2 border-t border-line pt-4">
-          <h3 className="text-sm font-bold">내가 남긴 의견</h3>
+          <h3 className="text-sm font-bold">{t.mine}</h3>
           <div className="space-y-2">
             {feedbacks.map((fb) => (
               <div
@@ -191,9 +195,9 @@ export default function FeedbackCard({
                 className="space-y-1 rounded-xl bg-page p-3 text-sm"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold">{fb.tester_name || "익명"}</span>
+                  <span className="font-semibold">{fb.tester_name || t.anonymous}</span>
                   <span className="text-soft">
-                    {outcomeLabel(fb.outcome)}
+                    {outcomeLabel(fb.outcome, lang)}
                   </span>
                 </div>
                 {fb.comment && <p className="text-soft">{fb.comment}</p>}

@@ -1,3 +1,6 @@
+"use client";
+
+import { useLang } from "../lang/client";
 import { checkMission, type MissionHint, type Scenario } from "../lib/missionHints";
 
 // 요청 내용을 보고 적힌 것과 빠진 것을 보여 준다. 빠진 항목을 누르면 입력창에 줄이 생긴다.
@@ -10,6 +13,7 @@ export default function MissionHelper({
   text: string;
   onPick: (hint: MissionHint) => void;
 }) {
+  const t = useLang().text.helper;
   const done = checkMission(text, scenario);
   const count = scenario.hints.filter((h) => done[h.id]).length;
   const total = scenario.hints.length;
@@ -18,10 +22,10 @@ export default function MissionHelper({
     <div className="mt-3 rounded-2xl bg-sun-100 p-4">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-bold">
-          {count === total ? "꼼꼼하게 적으셨어요" : "이것도 적으면 통화가 더 매끄러워요"}
+          {count === total ? t.all : t.more}
         </p>
         <p className="shrink-0 text-sm font-semibold tabular-nums text-soft" aria-live="polite">
-          {total}개 중 {count}개
+          {t.count(count, total)}
         </p>
       </div>
 
@@ -34,7 +38,7 @@ export default function MissionHelper({
                 <path d="M6 10.2l2.7 2.7L14 7.6" stroke="#fff" strokeWidth="2" fill="none" />
               </svg>
               <span className="font-semibold">{hint.label}</span>
-              <span className="sr-only">적음</span>
+              <span className="sr-only">{t.written}</span>
             </li>
           ) : (
             <li key={hint.id}>
@@ -49,7 +53,7 @@ export default function MissionHelper({
                 </svg>
                 <span className="min-w-0">
                   <span className="font-semibold">{hint.label}</span>
-                  <span className="block text-soft">예: {hint.example}</span>
+                  <span className="block text-soft">{t.example(hint.example)}</span>
                 </span>
               </button>
             </li>
@@ -58,11 +62,11 @@ export default function MissionHelper({
       </ul>
 
       <p className="mt-3 text-sm text-soft">
-        AI는 적어 주신 내용만 말해요. 적지 않은 건 지어내지 않고 통화 중에 본인에게 확인합니다.
+        {t.onlyWritten}
       </p>
       <p className="mt-1.5 text-sm text-soft">
         {scenario.note ? `${scenario.note} ` : ""}
-        SIN, PHN, 카드·계좌 번호, 비밀번호는 적지 마세요.
+        {t.neverWrite}
       </p>
     </div>
   );

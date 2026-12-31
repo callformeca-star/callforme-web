@@ -8,6 +8,8 @@ import {
   getClientName,
   type ProfileSnapshot,
 } from "../../../lib/assistant";
+import { callLang } from "../../../lang";
+import type { LangPack } from "../../../lang/types";
 import { claimCall, hangUp, samePhone } from "../../../lib/calls";
 
 const supabase = createClient(
@@ -19,7 +21,7 @@ const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
-async function translateToKorean(text: string): Promise<string> {
+async function translateLine(text: string, lang: LangPack): Promise<string> {
   try {
     if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.includes("...")) {
       return "";
@@ -31,7 +33,7 @@ async function translateToKorean(text: string): Promise<string> {
         {
           role: "system",
           content:
-            "Translate the following phone conversation line into natural, polite Korean. Output only the Korean translation.",
+            `Translate the following phone conversation line into natural, polite ${lang.englishName}. Output only the ${lang.englishName} translation.`,
         },
         { role: "user", content: text },
       ],
@@ -43,10 +45,14 @@ async function translateToKorean(text: string): Promise<string> {
   }
 }
 
-async function summarizeCallKorean(transcript: string, clientName: string): Promise<string> {
+async function summarizeCall(
+  transcript: string,
+  clientName: string,
+  lang: LangPack
+): Promise<string> {
   try {
     if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.includes("...")) {
-      return "통화 종료 (OpenAI 요약 키 확인 필요)";
+      return lang.text.server.summaryUnavailable;
     }
     const completion = await openai.chat.completions.create({
       model: "gpt-6-luna",
@@ -54,7 +60,7 @@ async function summarizeCallKorean(transcript: string, clientName: string): Prom
       messages: [
         {
           role: "system",
-          content: `다음 영문 전화 통화 기록을 바탕으로 한국어로 핵심 결과를 3~4줄로 간결하게 요약하세요. 확정된 날짜/시간, 비용/수수료, 접수번호(Reference Number), 그리고 ${clientName} 님이 추가로 확인해야 할 사항이 있다면 명확히 적으세요. 통화 중 요일·날짜·시간이 서로 다르게 언급되었거나 상대방이 최종 확인하지 않은 내용은 확정으로 쓰지 말고 맨 앞에 "확인 필요:"로 적으세요.`,
+          content: lang.summaryPrompt(clientName),
         },
         { role: "user", content: transcript },
       ],
@@ -105,7 +111,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         assistant: buildAssistant({
-          systemPrompt: buildSystemPrompt(snap, activeCall),
+          systemPrompt: buildSystemPrompt(snap, activeCall, new Date(), callLang(activeCall)),
           serverUrl: `${appUrl}/api/vapi/webhook`,
           vocabulary: [activeCall.target_name, getClientName(snap).fullName],
           profile: snap,
@@ -132,15 +138,16 @@ export async function POST(req: Request) {
 
     const { data: callRow } = await supabase
       .from("calls")
-      .select(
-        "id, is_taken_over, summary_ko, profile_snapshot, customer_call_sid, user_participant_sid"
-      )
+      .select("*")
       .eq("vapi_call_id", vapiCallId)
       .maybeSingle();
 
     if (!callRow) {
       return NextResponse.json({ ok: true, ignored: "Call not tracked in DB" });
     }
+
+    // summary_ko, translation_ko 칸에는 통화를 부탁한 사람의 언어로 저장한다.
+    const lang = callLang(callRow);
 
     if (type === "transcript" && message.transcriptType === "final") {
       const speaker =
@@ -151,7 +158,7 @@ export async function POST(req: Request) {
           : "remote";
       const transcriptEn = message.transcript ?? "";
       if (transcriptEn.trim()) {
-        const translationKo = await translateToKorean(transcriptEn);
+        const translationKo = await translateLine(transcriptEn, lang);
         await supabase.from("call_messages").insert({
           call_id: callRow.id,
           speaker,
@@ -168,8 +175,8 @@ export async function POST(req: Request) {
         callRow.profile_snapshot as ProfileSnapshot | null
       );
       const summaryKo = fullTranscript
-        ? await summarizeCallKorean(fullTranscript, clientName)
-        : callRow.summary_ko || "대화 기록 없음";
+        ? await summarizeCall(fullTranscript, clientName, lang)
+        : callRow.summary_ko || lang.text.server.noTranscript;
 
       await supabase
         .from("calls")

@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Text } from "../lang/types";
 
 // 공개 테스트 동안의 하루(24시간) 통화 한도. Vercel 환경변수로 바꿀 수 있고, 0이면 발신을 멈춘다.
 const limit = (name: string, fallback: number) => {
@@ -23,10 +24,15 @@ export function isOwner(req: Request) {
 }
 
 // 한도를 넘었으면 테스터에게 보여 줄 문장을, 아니면 null을 돌려준다.
-export async function overDailyLimit(db: SupabaseClient, testerKey: string, phone: string) {
+export async function overDailyLimit(
+  db: SupabaseClient,
+  testerKey: string,
+  phone: string,
+  t: Text["server"]
+) {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const max = dailyLimits();
-  if (max.total === 0) return "지금은 테스트를 잠시 쉬고 있어요. 의견은 계속 남기실 수 있어요.";
+  if (max.total === 0) return t.paused;
 
   const { data, error } = await db
     .from("calls")
@@ -37,13 +43,13 @@ export async function overDailyLimit(db: SupabaseClient, testerKey: string, phon
   const rows = data ?? [];
 
   if (rows.filter((r) => r.tester_key === testerKey).length >= max.perPerson) {
-    return `한 분이 하루에 ${max.perPerson}통까지 걸 수 있어요. 내일 다시 부탁해 주세요.`;
+    return t.perPerson(max.perPerson);
   }
   if (rows.filter((r) => r.target_phone === phone).length >= max.perNumber) {
-    return "이 번호에는 오늘 이미 여러 번 전화했어요. 받는 분을 위해 내일 다시 걸어 주세요.";
+    return t.perNumber;
   }
   if (rows.length >= max.total) {
-    return "오늘 준비한 무료 통화가 모두 쓰였어요. 내일 다시 부탁해 주세요.";
+    return t.total;
   }
   return null;
 }
