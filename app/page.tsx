@@ -6,10 +6,13 @@ import { createClient } from "@supabase/supabase-js";
 import { Device, Call } from "@twilio/voice-sdk";
 import CallSteps from "./components/CallSteps";
 import FeedbackCard from "./components/FeedbackCard";
+import InstallCard from "./components/InstallCard";
 import MissionHelper from "./components/MissionHelper";
 import ScenarioIcon from "./components/ScenarioIcon";
+import ShareButton from "./components/ShareButton";
 import { addHintLine, dropEmptyLines, getScenario, SCENARIOS, type MissionHint } from "./lib/missionHints";
 import { readAdminKey } from "./lib/feedback";
+import { linkFor, readSource, recordVisit } from "./lib/source";
 import { spellingFromName } from "./lib/spelling";
 
 const supabase = createClient(
@@ -293,6 +296,8 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!testerKey) return;
+    // 운영자 본인의 방문은 세지 않는다.
+    if (!readAdminKey()) recordVisit(testerKey);
     loadProfile();
     loadCalls();
 
@@ -530,6 +535,11 @@ export default function HomePage() {
   }
 
   const inProgress = selectedCall?.status === "in-progress";
+  // 대화가 오간 뒤 끝난 통화에서만 친구에게 보내기를 권한다.
+  const talked =
+    Boolean(selectedCall?.summary_ko) &&
+    !inProgress &&
+    messages.some((m) => m.call_id === selectedCallId && m.speaker === "remote");
   const callStep = inProgress
     ? messages.some((m) => m.call_id === selectedCallId)
       ? 1
@@ -580,7 +590,7 @@ export default function HomePage() {
                 className="btn-quiet"
                 onClick={() =>
                   navigator.clipboard
-                    ?.writeText(window.location.origin)
+                    ?.writeText(linkFor(window.location.origin, readSource()))
                     .then(() => setLinkCopied(true), () => setLinkCopied(false))
                 }
               >
@@ -828,7 +838,7 @@ export default function HomePage() {
             </button>
             <p className="text-sm text-soft">
               무료 공개 테스트 중이라 하루 통화 수에 한도가 있어요. 통화는 녹음되고 글로 기록되며, 서비스를 고치기
-              위해 개발자가 내용을 확인할 수 있어요. 응급 상황에는 911에 직접 전화하세요.
+              위해 개발자가 내용을 확인할 수 있어요. 어느 링크로 오셨는지도 기록돼요. 응급 상황에는 911에 직접 전화하세요.
             </p>
           </form>
         </section>
@@ -967,6 +977,7 @@ export default function HomePage() {
                 <span className="text-soft">통화가 끝나면 한국어로 요약해 드려요.</span>
               )}
             </p>
+            {talked && <ShareButton />}
           </div>
 
           <FeedbackCard callId={selectedCallId} testerKey={testerKey} />
@@ -1021,6 +1032,7 @@ export default function HomePage() {
             )}
           </div>
 
+          {!inApp && <InstallCard />}
         </section>
       </div>
     </main>

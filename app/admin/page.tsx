@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import ChannelsCard from "../components/ChannelsCard";
+import type { ChannelRow } from "../lib/channelStats";
 import { ADMIN_KEY_STORAGE, issueLabel, OUTCOME_OPTIONS, outcomeLabel, readAdminKey } from "../lib/feedback";
 
 interface Item {
@@ -22,6 +24,8 @@ interface Item {
 interface Data {
   stats: { calls: number; today: number; todayMax: number; people: number };
   feedbacks: Item[];
+  channels: ChannelRow[] | null;
+  needsTable: boolean;
 }
 interface Message {
   id: string;
@@ -87,7 +91,7 @@ export default function AdminPage() {
   const shown = (data?.feedbacks ?? []).filter((f) => filter === "all" || f.outcome === filter);
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl space-y-5 px-4 py-8">
+    <main className="mx-auto min-h-screen w-full max-w-3xl space-y-5 px-4 py-8">
       <h1 className="text-2xl font-extrabold">테스터 피드백</h1>
 
       {!data && (
@@ -130,6 +134,8 @@ export default function AdminPage() {
               </div>
             ))}
           </dl>
+
+          <ChannelsCard channels={data.channels} needsTable={data.needsTable} />
 
           <div className="flex flex-wrap gap-2">
             {[{ value: "all", label: "전체" }, ...OUTCOME_OPTIONS].map((o) => (

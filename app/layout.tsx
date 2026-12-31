@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -17,7 +17,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://callforme-web-app.vercel.app"),
   title: "CallForMe - 한국어로 부탁하면 AI가 영어로 전화해요",
   description: "병원 예약, 식당 예약, 고객센터 문의까지. 캐나다 한인을 위한 AI 전화 비서입니다.",
+  // 아이폰 홈 화면에 추가했을 때의 이름과 모양
+  appleWebApp: { capable: true, title: "CallForMe", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#ffdf8f" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
