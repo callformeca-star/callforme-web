@@ -66,8 +66,19 @@ export const text = {
   },
   voice: {
     title: "AI 목소리",
-    names: { Kai: "남자", Sagar: "남자 · 인도계 억양", Emma: "여자", Layla: "여자" },
-    tryFirst: "궁금하면 위의 체험 전화로 먼저 들어 보세요.",
+    names: {
+      Kai: "남자 · 낮고 차분함",
+      Nico: "남자 · 젊고 편안함",
+      Emma: "여자 · 젊고 경쾌함",
+      Layla: "여자 · 젊고 느긋함",
+    },
+    listen: "들어보기",
+    loading: "불러오는 중",
+    stop: "멈추기",
+    listenTo: (name: string, action: string) => `${name} 목소리 ${action}`,
+    failed: "지금은 예시를 들을 수 없어요. 목소리는 그대로 고를 수 있어요.",
+    sampleNote: "들어보기는 영어 예시예요.",
+    tryFirst: "들어보기는 영어 예시예요. 실제 통화 느낌은 위의 체험 전화로 들어 보세요.",
   },
   practice: {
     title: "먼저 내 전화로 체험해 보세요",

@@ -13,7 +13,7 @@ export default function PracticeCard({
   busy: boolean;
   onStart: (phone: string) => Promise<string>;
 }) {
-  const t = useLang().text.practice;
+  const { practice: t, voice } = useLang().text;
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +49,7 @@ export default function PracticeCard({
               className="field"
             />
           </div>
-          <VoicePicker />
+          <VoicePicker note={voice.sampleNote} />
           {error && (
             <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
               {error}

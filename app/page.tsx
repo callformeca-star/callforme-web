@@ -9,7 +9,7 @@ import FeedbackCard from "./components/FeedbackCard";
 import InstallCard from "./components/InstallCard";
 import LangPicker from "./components/LangPicker";
 import MissionHelper from "./components/MissionHelper";
-import VoicePicker, { readVoice } from "./components/VoicePicker";
+import VoicePicker, { readVoice, stopSample } from "./components/VoicePicker";
 import PracticeCard, { PracticeGuide, PracticeLine } from "./components/PracticeCard";
 import ProfileFields, { type TesterProfile } from "./components/ProfileFields";
 import ScenarioIcon from "./components/ScenarioIcon";
@@ -383,6 +383,8 @@ export default function HomePage() {
 
   // 발신을 요청하고 통화 화면으로 옮겨 간다. 실패하면 보여 줄 문장을 돌려준다.
   async function startCall(body: Record<string, unknown>, listen: boolean): Promise<string> {
+    // 예시 소리가 통화 소리와 겹치지 않게 한다.
+    stopSample();
     setErrorMsg("");
     setStatusNotice("");
     setIsTakenOver(false);
