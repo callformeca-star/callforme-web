@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import OpenAI from "openai";
 import twilio from "twilio";
@@ -11,6 +11,10 @@ import {
 import { callLang } from "../../../lang";
 import type { LangPack } from "../../../lang/types";
 import { claimCall, hangUp, samePhone } from "../../../lib/calls";
+import { hangUpIfQuiet, isGoodbye, markGoodbye } from "../../../lib/goodbye";
+
+// 작별 인사 뒤 잠시 기다렸다가 끊는 일까지 끝낼 시간
+export const maxDuration = 30;
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -147,11 +151,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ignored: "Call not tracked in DB" });
     }
 
+    const twilioClient = () =>
+      twilio(process.env.TWILIO_ACCOUNT_SID!, process.env.TWILIO_AUTH_TOKEN!);
+
     // 상대방 회선을 끊는다. 본인이 직접 통화 중일 때는 AI 회선이 끝나도 통화를 이어 가게 둔다.
     const hangUpOthers = async () => {
       if (callRow.is_taken_over) return;
-      const client = twilio(process.env.TWILIO_ACCOUNT_SID!, process.env.TWILIO_AUTH_TOKEN!);
-      await hangUp(client, [callRow.customer_call_sid, callRow.user_participant_sid]);
+      await hangUp(twilioClient(), [callRow.customer_call_sid, callRow.user_participant_sid]);
     };
 
     // AI가 먼저 끊으면 상대방이 빈 회의방에 남으므로, 통화 보고서를 기다리지 않고 바로 정리한다.
@@ -162,6 +168,20 @@ export async function POST(req: Request) {
 
     // summary_ko, translation_ko 칸에는 통화를 부탁한 사람의 언어로 저장한다.
     const lang = callLang(callRow);
+
+    if (type === "transcript" && String(message.transcript ?? "").trim()) {
+      const saidGoodbye =
+        message.role === "assistant" && message.transcriptType === "final" && isGoodbye(message.transcript);
+      if (saidGoodbye && !callRow.is_taken_over) {
+        const at = new Date().toISOString();
+        if (await markGoodbye(supabase, callRow, at)) {
+          after(() => hangUpIfQuiet(supabase, twilioClient, callRow.id, at));
+        }
+      } else if (callRow.profile_snapshot?.goodbye_at) {
+        // 말이 아직 끝나지 않았어도(partial) 누가 입을 열면 끊지 않는다.
+        await markGoodbye(supabase, callRow, null);
+      }
+    }
 
     if (type === "transcript" && message.transcriptType === "final") {
       const speaker =

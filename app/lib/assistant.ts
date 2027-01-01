@@ -12,6 +12,8 @@ export interface ProfileSnapshot {
   voice?: string | null;
   // 프로필 없이 건 운영자 통화. 웹훅이 기본 프로필로 채운다.
   default_profile?: boolean;
+  // AI가 작별 인사를 한 시각. 그 뒤 누가 말하면 지워진다 (app/lib/goodbye.ts)
+  goodbye_at?: string | null;
   full_name?: string | null;
   first_name_spelling?: string | null;
   last_name_spelling?: string | null;
