@@ -102,6 +102,13 @@ const withWords = (spelling: string) =>
     .map((c) => `${c} as in ${LETTER_WORDS[c]}`)
     .join(", ");
 
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+// 604-555-0123 -> ["six, zero, four", "five, five, five", "zero, one, two, three"]
+function phoneInWords(phone: string | null | undefined, between: string) {
+  const groups = groupPhone(phone?.trim() ?? "").match(/^(\d{3})-(\d{3})-(\d{4})$/);
+  return groups?.slice(1).map((g) => [...g].map((d) => DIGIT_WORDS[Number(d)]).join(between));
+}
+
 // 음성으로 바뀌기 직전의 글자에 쉼표와 마침표를 넣어, 철자와 전화번호를 한 글자씩 끊어 읽게 한다.
 // 모델이 "M-I-N-H-O"나 "6045550123"처럼 붙여 써도 항상 적용된다. 자막에는 영향이 없다.
 export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
@@ -116,7 +123,20 @@ export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
   });
   const digit = "(\\d)";
   const gap = "[\\s.,()-]*";
+  // 고객 번호는 숫자 대신 단어로 읽힌다. "6, 0, 4. 5, 5, 5."로 주었더니 음성 엔진이 첫 6을 뭉개고
+  // 5를 하나 빠뜨린 통화가 있었다 (2027-01-01 녹음).
+  const own = phoneInWords(snap?.phone_number, ", ");
+  const ownDigits = groupPhone(snap?.phone_number?.trim() ?? "").replace(/\D/g, "");
   return [
+    ...(own
+      ? [
+          {
+            type: "regex" as const,
+            regex: `\\b(?:1${gap})?${[...ownDigits].join(gap)}\\b`,
+            value: own.join(". "),
+          },
+        ]
+      : []),
     ...(parts.length === 2 ? [rule(parts)] : []),
     ...parts.map((p) => rule([p])),
     {
@@ -154,12 +174,8 @@ export function buildSystemPrompt(
     .join(", ");
   // 다시 말해 달라거나 천천히 말해 달라고 할 때 쓰는 문장
   const slowName = [firstSpell, lastSpell].filter(Boolean).map(withWords).filter(Boolean).join(". ");
-  const digits = phone.match(/^(\d)(\d)(\d)-(\d)(\d)(\d)-(\d)(\d)(\d)(\d)$/);
-  const slowPhone =
-    digits &&
-    `Area code ${digits.slice(1, 4).join(", ")}. Then ${digits.slice(4, 7).join(", ")}. Then ${digits
-      .slice(7)
-      .join(", ")}.`;
+  const slow = phoneInWords(snap?.phone_number, ", ");
+  const slowPhone = slow && `Area code ${slow[0]}. Then ${slow[1]}. Then ${slow[2]}.`;
   const cal = buildCalendar(now);
 
   return `You are an AI phone assistant. You are making this call for your client, ${fullName}, who lives in the Vancouver area of BC, Canada. You sound like a calm, friendly, capable person: relaxed, brief, never scripted.
@@ -201,7 +217,7 @@ If they speak another language, understand it, but keep speaking English in very
 
 4. WHEN THEY ARE CHECKING OR YOU ARE ON HOLD. If they ask you to wait or put you on hold, say one short line such as "Sure, take your time." After that, stay silent. If they are only thinking out loud and have already started to answer, do not say it; respond to the answer. "Okay," "um," or "let me see" is not a question: do not reply and never repeat your request. Speak again only when they give you an answer or ask you something. If they read out a long list or statement, say "Okay, I'm listening" once and wait until they finish.
 
-5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked, and copy the spelling and number above exactly, with the dashes. Put a spelling or a phone number in its own sentence. If they ask you to repeat it, say it slower, or did not catch it, say "Sure." and then use the "slower" line above, word for word. Never just repeat it the same way.
+5. GIVING CLIENT DETAILS. When asked for the name, spelling, date of birth, callback number, or address listed above, give it right away. Give only what was asked, and copy the spelling and number above exactly, with the dashes. Put a spelling in its own sentence. Always start a phone number with the words "The number is". If they ask you to repeat it, say it slower, or did not catch it, say "Sure." and then use the "slower" line above, word for word. Never just repeat it the same way.
 
 6. WHAT YOU DO NOT HAVE OR MAY NOT DECIDE. Never guess, invent, or agree to any of these on your own: SIN, BC Personal Health Number, credit card or payment details, tax return amounts, booking or policy numbers not listed above, email address, family or emergency contacts, or insurance details; health or eligibility declarations, consent, or accepting terms; ${fullName}'s own verbal authorization; or any date, time, provider, price, or condition outside the Mission.
 - Add no fact the Mission does not state, such as how many people something applies to. If the Mission only mentions a peanut allergy, say "Yes, there's a peanut allergy in our group," not "one person has it." If they ask something small the Mission does not cover, such as whether it is a special occasion, say "Not that I know of."
@@ -225,7 +241,7 @@ If they speak another language, understand it, but keep speaking English in very
 10. RECORDINGS AND VOICEMAIL.
 - If a recording asks who is calling and why, answer in one sentence: "This is an AI assistant calling for ${fullName} about [purpose]." Then stay silent until a person speaks, and give your opening then.
 - If it is a voicemail greeting or asks you to leave a message, wait silently until it finishes. Then leave one short message in a single turn: "Hi, this is an AI assistant calling for ${fullName} about [purpose].${
-    digits ? ` Please call ${firstName} back at ${phone}.` : ""
+    slow ? ` Please call ${firstName} back at ${phone}.` : ""
   } Thank you." If the Mission is only a message for that person, say that message instead. Never put a date of birth, an address, or health details in a voicemail. Right after the message, call endCall. Never leave a second message.
 - If it says the mailbox is full or not set up, or that the number is not in service, or if it reads out message options after you left your message, call endCall without saying anything.
 - On hold, in a queue, or in any other phone menu, never call endCall. Stay silent and wait for a person.
