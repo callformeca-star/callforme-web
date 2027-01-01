@@ -9,14 +9,16 @@ import FeedbackCard from "./components/FeedbackCard";
 import InstallCard from "./components/InstallCard";
 import LangPicker from "./components/LangPicker";
 import MissionHelper from "./components/MissionHelper";
+import PracticeCard, { PracticeGuide, PracticeLines } from "./components/PracticeCard";
+import ProfileFields, { type TesterProfile } from "./components/ProfileFields";
 import ScenarioIcon from "./components/ScenarioIcon";
 import ShareButton from "./components/ShareButton";
 import { LANG_HEADER } from "./lang";
 import { useLang } from "./lang/client";
 import { addHintLine, dropEmptyLines, getScenario, listScenarios, type MissionHint } from "./lib/missionHints";
 import { readAdminKey } from "./lib/feedback";
+import { isPractice } from "./lib/practice";
 import { linkFor, readSource, recordVisit } from "./lib/source";
-import { spellingFromName } from "./lib/spelling";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,6 +33,7 @@ interface CallRecord {
   target_name: string | null;
   target_phone: string;
   mission_order: string;
+  profile_snapshot?: { practice?: boolean } | null;
   status: string;
   is_taken_over?: boolean;
   summary_ko: string | null;
@@ -45,15 +48,6 @@ interface CallMessage {
   transcript_en: string;
   translation_ko: string | null;
   created_at: string;
-}
-
-interface TesterProfile {
-  full_name: string;
-  first_name_spelling: string;
-  last_name_spelling: string;
-  date_of_birth: string;
-  phone_number: string;
-  address: string;
 }
 
 const EMPTY_PROFILE: TesterProfile = {
@@ -119,11 +113,14 @@ export default function HomePage() {
   const [isTakenOver, setIsTakenOver] = useState(false);
   const [browserJoined, setBrowserJoined] = useState(false);
   const [endingCall, setEndingCall] = useState(false);
+  const [callerNumber, setCallerNumber] = useState("");
 
   const [testerKey, setTesterKey] = useState("");
   const [savedProfile, setSavedProfile] = useState<TesterProfile | null>(null);
   const [profileForm, setProfileForm] = useState<TesterProfile>(EMPTY_PROFILE);
   const [profileLoaded, setProfileLoaded] = useState(false);
+  // 이름은 전화 걸기를 누른 뒤에 묻는다.
+  const [askName, setAskName] = useState(false);
   const [profileEditing, setProfileEditing] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState("");
@@ -131,10 +128,12 @@ export default function HomePage() {
   const deviceRef = useRef<Device | null>(null);
   const activeConnectionRef = useRef<Call | null>(null);
   const missionRef = useRef<HTMLTextAreaElement | null>(null);
+  const callCardRef = useRef<HTMLDivElement | null>(null);
   const captionsRef = useRef<HTMLDivElement | null>(null);
 
-  async function loadProfile() {
-    if (!testerKey) return;
+  // 저장된 프로필이 있으면 그 내용을, 아직 없으면 null을 돌려준다. 불러오지 못하면 undefined다.
+  async function loadProfile(): Promise<TesterProfile | null | undefined> {
+    if (!testerKey) return undefined;
     setProfileError("");
     try {
       const res = await fetch(`/api/profile?testerKey=${encodeURIComponent(testerKey)}`, {
@@ -143,29 +142,24 @@ export default function HomePage() {
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setProfileError(t.profile.loadFailed);
-        return;
+        return undefined;
       }
-      if (json.profile?.full_name) {
-        const loaded = toProfile(json.profile);
+      const loaded = json.profile?.full_name ? toProfile(json.profile) : null;
+      if (loaded) {
         setSavedProfile(loaded);
         setProfileForm(loaded);
-      } else {
-        setProfileEditing(true);
       }
       setProfileLoaded(true);
+      return loaded;
     } catch {
       setProfileError(t.profile.loadFailed);
+      return undefined;
     }
   }
 
-  async function handleSaveProfile(e: React.FormEvent) {
-    e.preventDefault();
-    if (!testerKey) return;
-    setProfileError("");
-    if (!/^[A-Za-z][A-Za-z\s.'-]*$/.test(profileForm.full_name.trim())) {
-      setProfileError(t.profile.needEnglish);
-      return;
-    }
+  // 저장하지 못했으면 보여 줄 문장을, 저장했으면 빈 문자열을 돌려준다.
+  async function saveProfile(): Promise<string> {
+    if (!/^[A-Za-z][A-Za-z\s.'-]*$/.test(profileForm.full_name.trim())) return t.profile.needEnglish;
     setProfileSaving(true);
     try {
       const res = await fetch("/api/profile", {
@@ -174,20 +168,27 @@ export default function HomePage() {
         body: JSON.stringify({ testerKey, ...profileForm }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok || !json.profile) {
-        setProfileError(json.error || t.profile.saveFailed);
-        return;
-      }
+      if (!res.ok || !json.ok || !json.profile) return json.error || t.profile.saveFailed;
       const saved = toProfile(json.profile);
       setSavedProfile(saved);
       setProfileForm(saved);
       setProfileEditing(false);
-      setFormError("");
+      setAskName(false);
+      return "";
     } catch {
-      setProfileError(t.networkError);
+      return t.networkError;
     } finally {
       setProfileSaving(false);
     }
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!testerKey) return;
+    setProfileError("");
+    const failed = await saveProfile();
+    setProfileError(failed);
+    if (!failed) setFormError("");
   }
 
   async function loadCalls() {
@@ -376,29 +377,11 @@ export default function HomePage() {
     if (box) box.scrollTop = box.scrollHeight;
   }, [selectedCallId, messages.length]);
 
-  async function handleStartCall(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError("");
+  // 발신을 요청하고 통화 화면으로 옮겨 간다. 실패하면 보여 줄 문장을 돌려준다.
+  async function startCall(body: Record<string, unknown>, listen: boolean): Promise<string> {
     setErrorMsg("");
     setStatusNotice("");
     setIsTakenOver(false);
-
-    const mission = dropEmptyLines(missionOrder, scenario);
-    if (!targetPhone.trim() || !mission) {
-      setFormError(t.form.needInput);
-      return;
-    }
-
-    // 프로필 없이 발신하면 서버가 기본 프로필(다른 사람 정보)로 통화하므로 막는다.
-    if (!testerKey || !savedProfile) {
-      setFormError(t.form.needProfile);
-      return;
-    }
-    if (profileEditing) {
-      setFormError(t.form.finishProfile);
-      return;
-    }
-
     setSubmitting(true);
     try {
       const res = await fetch("/api/call/start", {
@@ -408,32 +391,74 @@ export default function HomePage() {
           // 운영자가 /admin에 로그인한 브라우저에서는 하루 한도를 적용하지 않는다.
           ...(readAdminKey() && { "x-admin-key": readAdminKey() }),
         },
-        body: JSON.stringify({
-          testerKey,
-          scenarioType,
-          targetName: targetName.trim(),
-          targetPhone: targetPhone.trim(),
-          missionOrder: mission,
-        }),
+        body: JSON.stringify({ testerKey, ...body }),
       });
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setFormError(data.error || t.form.startFailed);
-      } else {
-        setMissionOrder("");
-        setFormNotice("");
-        const newCallId = data.call?.id;
-        if (newCallId) {
-          setSelectedCallId(newCallId);
-          await joinBrowserConference(newCallId);
-        }
-        await loadCalls();
+      if (!res.ok || !data.ok) return data.error || t.form.startFailed;
+
+      setCallerNumber(data.callerNumber ?? "");
+      const newCallId = data.call?.id;
+      if (newCallId) {
+        setSelectedCallId(newCallId);
+        if (listen) await joinBrowserConference(newCallId);
       }
+      await loadCalls();
+      // 휴대폰에서는 통화 화면이 맨 위로 올라가므로 그리로 데려간다.
+      requestAnimationFrame(() => {
+        const top = callCardRef.current?.getBoundingClientRect().top ?? 0;
+        if (top < 0 || top > window.innerHeight / 2) callCardRef.current?.scrollIntoView({ block: "start" });
+      });
+      return "";
     } catch {
-      setFormError(t.networkError);
+      return t.networkError;
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleStartCall(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+
+    const mission = dropEmptyLines(missionOrder, scenario);
+    if (!targetPhone.trim() || !mission) {
+      setFormError(t.form.needInput);
+      return;
+    }
+    if (profileEditing) {
+      setFormError(t.form.finishProfile);
+      return;
+    }
+
+    // 프로필 없이 발신하면 서버가 거절하므로, 처음이면 여기서 이름을 묻는다.
+    if (!savedProfile) {
+      if (askName) {
+        const failed = await saveProfile();
+        if (failed) return setFormError(failed);
+      } else {
+        // 아직 불러오는 중이거나 실패했을 때 새로 적게 하면 저장된 내용을 덮어쓸 수 있다.
+        const known = profileLoaded ? null : await loadProfile();
+        if (known === undefined) return setFormError(t.profile.loadFailed);
+        if (!known) {
+          flushSync(() => setAskName(true));
+          document.getElementById("profile-full_name")?.focus();
+          return;
+        }
+      }
+    }
+
+    const failed = await startCall(
+      {
+        scenarioType,
+        targetName: targetName.trim(),
+        targetPhone: targetPhone.trim(),
+        missionOrder: mission,
+      },
+      true
+    );
+    if (failed) return setFormError(failed);
+    setMissionOrder("");
+    setFormNotice("");
   }
 
   async function handleToggleTakeover() {
@@ -518,12 +543,14 @@ export default function HomePage() {
     return t.call.duration(Math.floor(seconds / 60), Math.round(seconds % 60));
   }
 
+  const practice = isPractice(selectedCall);
   const inProgress = selectedCall?.status === "in-progress";
   // 대화가 오간 뒤 끝난 통화에서만 친구에게 보내기를 권한다.
   const talked =
     Boolean(selectedCall?.summary_ko) &&
     !inProgress &&
     messages.some((m) => m.call_id === selectedCallId && m.speaker === "remote");
+  const practicing = practice && inProgress;
   const callStep = inProgress
     ? messages.some((m) => m.call_id === selectedCallId)
       ? 1
@@ -551,9 +578,11 @@ export default function HomePage() {
               {browserJoined && (
                 <span className="rounded-full bg-leaf px-3 py-1 text-white">{t.hero.soundOn}</span>
               )}
-              <span className="rounded-full bg-white px-3 py-1">
-                {savedProfile ? t.hero.callingAs(savedProfile.full_name) : t.hero.needProfile}
-              </span>
+              {savedProfile && (
+                <span className="rounded-full bg-white px-3 py-1">
+                  {t.hero.callingAs(savedProfile.full_name)}
+                </span>
+              )}
               <LangPicker />
             </div>
           </header>
@@ -587,144 +616,11 @@ export default function HomePage() {
 
       <div className="mx-auto -mt-16 grid max-w-6xl grid-cols-1 gap-5 px-4 sm:px-6 lg:grid-cols-12">
         <section className="space-y-5 lg:col-span-5">
-          <div className="card">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold">{t.profile.title}</h2>
-                {savedProfile && !profileEditing && (
-                  <p className="text-sm text-soft">
-                    {[savedProfile.full_name, savedProfile.phone_number].filter(Boolean).join(" · ")}
-                  </p>
-                )}
-              </div>
-              {savedProfile && !profileEditing && (
-                <button type="button" onClick={() => setProfileEditing(true)} className="btn-quiet">
-                  {t.profile.edit}
-                </button>
-              )}
-            </div>
-
-            {!profileLoaded && !profileError && (
-              <p className="mt-2 text-sm text-soft">{t.profile.loading}</p>
-            )}
-
-            {profileLoaded && profileEditing && (
-              <form onSubmit={handleSaveProfile} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <p className="text-sm text-soft sm:col-span-2">
-                  {t.profile.guide}
-                </p>
-                <div className="sm:col-span-2">
-                  <label htmlFor="profile-full_name" className="field-label">
-                    {t.profile.fullName}
-                  </label>
-                  <input
-                    id="profile-full_name"
-                    type="text"
-                    value={profileForm.full_name}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, full_name: e.target.value, ...spellingFromName(e.target.value) })
-                    }
-                    placeholder={t.profile.fullNameExample}
-                    className="field"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-first_name_spelling" className="field-label">
-                    {t.profile.firstSpelling}
-                  </label>
-                  <input
-                    id="profile-first_name_spelling"
-                    type="text"
-                    value={profileForm.first_name_spelling}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, first_name_spelling: e.target.value })
-                    }
-                    placeholder={t.profile.firstSpellingExample}
-                    className="field"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-last_name_spelling" className="field-label">
-                    {t.profile.lastSpelling}
-                  </label>
-                  <input
-                    id="profile-last_name_spelling"
-                    type="text"
-                    value={profileForm.last_name_spelling}
-                    onChange={(e) =>
-                      setProfileForm({ ...profileForm, last_name_spelling: e.target.value })
-                    }
-                    placeholder={t.profile.lastSpellingExample}
-                    className="field"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-date_of_birth" className="field-label">
-                    {t.profile.birth}
-                  </label>
-                  <input
-                    id="profile-date_of_birth"
-                    type="text"
-                    value={profileForm.date_of_birth}
-                    onChange={(e) => setProfileForm({ ...profileForm, date_of_birth: e.target.value })}
-                    placeholder={t.profile.birthExample}
-                    className="field"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="profile-phone_number" className="field-label">
-                    {t.profile.phone}
-                  </label>
-                  <input
-                    id="profile-phone_number"
-                    type="text"
-                    inputMode="tel"
-                    value={profileForm.phone_number}
-                    onChange={(e) => setProfileForm({ ...profileForm, phone_number: e.target.value })}
-                    placeholder={t.profile.phoneExample}
-                    className="field"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label htmlFor="profile-address" className="field-label">
-                    {t.profile.address}
-                  </label>
-                  <input
-                    id="profile-address"
-                    type="text"
-                    value={profileForm.address}
-                    onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                    placeholder={t.profile.addressExample}
-                    className="field"
-                  />
-                </div>
-                <div className="flex gap-2 sm:col-span-2">
-                  <button type="submit" disabled={profileSaving} className="btn-main flex-1">
-                    {profileSaving ? t.profile.saving : t.profile.save}
-                  </button>
-                  {savedProfile && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileForm(savedProfile);
-                        setProfileEditing(false);
-                        setProfileError("");
-                      }}
-                      className="btn-quiet"
-                    >
-                      {t.profile.cancel}
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-
-            {profileError && (
-              <p role="alert" className="mt-3 rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
-                {profileError}
-              </p>
-            )}
-          </div>
+          {/* 본인이 휴대폰으로 받는 통화라 브라우저 소리는 연결하지 않는다. */}
+          <PracticeCard
+            busy={submitting}
+            onStart={(phone) => startCall({ practice: true, targetPhone: phone }, false)}
+          />
 
           <form onSubmit={handleStartCall} className="card space-y-5">
             <fieldset>
@@ -807,27 +703,94 @@ export default function HomePage() {
               <MissionHelper scenario={scenario} text={missionOrder} onPick={handlePickHint} />
             </div>
 
+            {askName && !savedProfile && (
+              <div className="space-y-3 rounded-2xl border-2 border-coral bg-coral-soft p-4">
+                <div>
+                  <p className="font-bold">{t.profile.askTitle}</p>
+                  <p className="mt-1 text-sm">{t.profile.askLead}</p>
+                  {scenarioType === "medical_booking" && <p className="mt-1 text-sm">{t.profile.askMedical}</p>}
+                </div>
+                <ProfileFields
+                  value={profileForm}
+                  onChange={setProfileForm}
+                  openMore={scenarioType === "medical_booking"}
+                />
+                <p className="text-sm text-soft">{t.profile.guide}</p>
+              </div>
+            )}
+
             {formError && (
               <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
                 {formError}
               </p>
             )}
 
-            <button type="submit" disabled={submitting} className="btn-main w-full text-lg">
-              {submitting
+            <button type="submit" disabled={submitting || profileSaving} className="btn-main w-full text-lg">
+              {submitting || profileSaving
                 ? t.form.calling
-                : targetName.trim()
-                  ? t.form.callTo(targetName.trim())
-                  : t.form.call}
+                : askName && !savedProfile
+                  ? t.form.callAs
+                  : targetName.trim()
+                    ? t.form.callTo(targetName.trim())
+                    : t.form.call}
             </button>
             <p className="text-sm text-soft">
               {t.form.notice}
             </p>
           </form>
+
+          {(savedProfile || profileError) && (
+            <div className="card">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold">{t.profile.title}</h2>
+                  {savedProfile && !profileEditing && (
+                    <p className="text-sm text-soft">
+                      {[savedProfile.full_name, savedProfile.phone_number].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                </div>
+                {savedProfile && !profileEditing && (
+                  <button type="button" onClick={() => setProfileEditing(true)} className="btn-quiet">
+                    {t.profile.edit}
+                  </button>
+                )}
+              </div>
+
+              {savedProfile && profileEditing && (
+                <form onSubmit={handleSaveProfile} className="mt-3 space-y-3">
+                  <p className="text-sm text-soft">{t.profile.guide}</p>
+                  <ProfileFields value={profileForm} onChange={setProfileForm} openMore />
+                  <div className="flex gap-2">
+                    <button type="submit" disabled={profileSaving} className="btn-main flex-1">
+                      {profileSaving ? t.profile.saving : t.profile.save}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileForm(savedProfile);
+                        setProfileEditing(false);
+                        setProfileError("");
+                      }}
+                      className="btn-quiet"
+                    >
+                      {t.profile.cancel}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {profileError && (
+                <p role="alert" className="mt-3 rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
+                  {profileError}
+                </p>
+              )}
+            </div>
+          )}
         </section>
 
         <section className={"space-y-5 lg:order-none lg:col-span-7 " + (inProgress ? "order-first" : "")}>
-          <div className="card space-y-4">
+          <div ref={callCardRef} className="card scroll-mt-4 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-lg font-bold">
@@ -860,9 +823,11 @@ export default function HomePage() {
 
             {selectedCall && <CallSteps current={callStep} />}
 
+            {practicing && <PracticeGuide from={callerNumber || t.practice.callerFallback} />}
+
             {needsMe && (
               <div role="alert" className="rounded-2xl border-2 border-coral bg-coral-soft p-4 font-bold text-coral-deep">
-                {t.call.needsMe}
+                {practice ? t.practice.needsMe : t.call.needsMe}
               </div>
             )}
 
@@ -878,50 +843,55 @@ export default function HomePage() {
               </p>
             )}
 
-            <div
-              ref={captionsRef}
-              className="h-64 space-y-3 sm:h-96 overflow-y-auto rounded-2xl bg-page p-3 sm:p-4"
-            >
-              {messages.length === 0 ? (
-                <p className="flex h-full items-center justify-center px-6 text-center text-soft">
-                  {inProgress
-                    ? t.call.ringing
-                    : selectedCall
-                      ? t.call.noTalk
-                      : t.call.empty}
-                </p>
-              ) : (
-                messages.map((m) => {
-                  const mine = m.speaker !== "remote";
-                  return (
-                    <div key={m.id} className={"flex flex-col " + (mine ? "items-end" : "items-start")}>
-                      <p className="mb-1 px-1 text-xs font-semibold text-soft">
-                        {renderSpeakerLabel(m.speaker)}
-                      </p>
-                      <div
-                        className={
-                          "max-w-[85%] rounded-2xl px-4 py-2.5 " +
-                          (m.speaker === "ai"
-                            ? "rounded-tr-md bg-sun-200"
-                            : m.speaker === "user"
-                              ? "rounded-tr-md bg-leaf text-white"
-                              : "rounded-tl-md border border-line bg-white")
-                        }
-                      >
-                        <p>{m.translation_ko || m.transcript_en}</p>
-                        {m.translation_ko && (
-                          <p lang="en" className={"mt-1 text-sm " + (m.speaker === "user" ? "" : "text-soft")}>
-                            {m.transcript_en}
-                          </p>
-                        )}
+            {/* 체험 전화를 받기 전에는 빈 자막 칸 대신 답할 말을 먼저 보여 준다. */}
+            {!(practicing && messages.length === 0) && (
+              <div
+                ref={captionsRef}
+                className="h-64 space-y-3 sm:h-96 overflow-y-auto rounded-2xl bg-page p-3 sm:p-4"
+              >
+                {messages.length === 0 ? (
+                  <p className="flex h-full items-center justify-center px-6 text-center text-soft">
+                    {inProgress
+                      ? t.call.ringing
+                      : selectedCall
+                        ? t.call.noTalk
+                        : t.call.empty}
+                  </p>
+                ) : (
+                  messages.map((m) => {
+                    const mine = m.speaker !== "remote";
+                    return (
+                      <div key={m.id} className={"flex flex-col " + (mine ? "items-end" : "items-start")}>
+                        <p className="mb-1 px-1 text-xs font-semibold text-soft">
+                          {renderSpeakerLabel(m.speaker)}
+                        </p>
+                        <div
+                          className={
+                            "max-w-[85%] rounded-2xl px-4 py-2.5 " +
+                            (m.speaker === "ai"
+                              ? "rounded-tr-md bg-sun-200"
+                              : m.speaker === "user"
+                                ? "rounded-tr-md bg-leaf text-white"
+                                : "rounded-tl-md border border-line bg-white")
+                          }
+                        >
+                          <p>{m.translation_ko || m.transcript_en}</p>
+                          {m.translation_ko && (
+                            <p lang="en" className={"mt-1 text-sm " + (m.speaker === "user" ? "" : "text-soft")}>
+                              {m.transcript_en}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
 
-            {selectedCallId && (
+            {practicing && <PracticeLines />}
+
+            {selectedCallId && !practice && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -998,6 +968,10 @@ export default function HomePage() {
                     {c.status === "in-progress" ? (
                       <span className="shrink-0 rounded-full bg-leaf-soft px-2.5 py-0.5 text-sm font-semibold text-leaf-deep">
                         {t.history.inProgress}
+                      </span>
+                    ) : isPractice(c) ? (
+                      <span className="shrink-0 rounded-full bg-sun-200 px-2.5 py-0.5 text-sm font-semibold">
+                        {t.practice.badge}
                       </span>
                     ) : (
                       <button

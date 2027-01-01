@@ -45,6 +45,7 @@ export default function ChannelsCard({
                 <tr>
                   <th className="py-1 text-left font-semibold">채널</th>
                   <th className="whitespace-nowrap px-2 font-semibold">방문</th>
+                  <th className="whitespace-nowrap px-2 font-semibold">체험</th>
                   <th className="px-2 font-semibold">써본 사람</th>
                   <th className="whitespace-nowrap px-2 font-semibold">통화</th>
                   <th className="pl-2 font-semibold">다시 온 사람</th>
@@ -57,6 +58,7 @@ export default function ChannelsCard({
                       {c.source === NO_RECORD ? "기록 없음 (나, 이전 테스터)" : sourceLabel(c.source)}
                     </th>
                     <td className="px-2">{c.source === NO_RECORD ? "-" : c.visitors}</td>
+                    <td className="px-2">{c.practice}</td>
                     <td className="px-2">{c.callers}</td>
                     <td className="px-2">{c.calls}</td>
                     <td className="pl-2">{c.returned}</td>
@@ -65,7 +67,7 @@ export default function ChannelsCard({
               </tbody>
             </table>
             <p className="mt-2 text-sm text-soft">
-              &lsquo;다시 온 사람&rsquo;은 이틀 이상 전화를 건 사람이에요. 휴대폰과 컴퓨터를 같이 쓰면 두 명으로
+              &lsquo;체험&rsquo;은 자기 번호로 받아 본 통화 수예요. 나머지는 실제 업체에 건 통화만 세요. &lsquo;다시 온 사람&rsquo;은 이틀 이상 전화를 건 사람이에요. 휴대폰과 컴퓨터를 같이 쓰면 두 명으로
               세요.
             </p>
           </div>

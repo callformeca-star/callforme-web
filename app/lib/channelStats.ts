@@ -5,10 +5,12 @@ interface Visitor {
 interface CallRow {
   tester_key: string | null;
   created_at: string;
+  practice?: unknown;
 }
 export interface ChannelRow {
   source: string;
   visitors: number;
+  practice: number;
   callers: number;
   calls: number;
   returned: number;
@@ -23,7 +25,7 @@ export function channelStats(visitors: Visitor[], calls: CallRow[]): ChannelRow[
   const rows = new Map<string, ChannelRow>();
   const row = (source: string) => {
     let r = rows.get(source);
-    if (!r) rows.set(source, (r = { source, visitors: 0, callers: 0, calls: 0, returned: 0 }));
+    if (!r) rows.set(source, (r = { source, visitors: 0, practice: 0, callers: 0, calls: 0, returned: 0 }));
     return r;
   };
 
@@ -33,7 +35,13 @@ export function channelStats(visitors: Visitor[], calls: CallRow[]): ChannelRow[
   const days = new Map<string, Set<string>>();
   for (const c of calls) {
     const key = c.tester_key ?? "";
-    row(sourceOf.get(key) ?? NO_RECORD).calls += 1;
+    const r = row(sourceOf.get(key) ?? NO_RECORD);
+    // 내 번호로 체험한 통화는 실제로 쓴 것과 나눠 센다.
+    if (c.practice === true) {
+      r.practice += 1;
+      continue;
+    }
+    r.calls += 1;
     if (key) days.set(key, (days.get(key) ?? new Set()).add(day.format(new Date(c.created_at))));
   }
   for (const [key, set] of days) {

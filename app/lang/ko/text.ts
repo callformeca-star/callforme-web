@@ -1,7 +1,6 @@
 // 화면과 안내에 쓰이는 한국어 문구. 다른 언어는 이 모양을 그대로 따라야 하며, 하나라도 빠지면 빌드가 실패한다.
 export const text = {
   hero: {
-    needProfile: "프로필 등록 필요",
     callingAs: (name: string) => `${name} 이름으로 전화해요`,
     soundOn: "통화 소리 연결됨",
     title1: "한국어로 부탁하세요.",
@@ -16,9 +15,13 @@ export const text = {
   profile: {
     title: "내 프로필",
     edit: "수정",
-    loading: "프로필을 불러오는 중...",
     guide:
       "이름과 연락처만 있어도 돼요. 생년월일과 주소는 병원 예약처럼 필요할 때만 적어 주세요. SIN, PHN, 카드 번호는 입력하지 마세요.",
+    askTitle: "누구 이름으로 전화할까요?",
+    askLead:
+      "AI가 이 이름을 대신해 전화했다고 말하고, 업체가 물으면 연락처를 알려 줘요. 한 번 적으면 다음부터는 묻지 않아요.",
+    askMedical: "병원은 생년월일을 자주 물어봐요. 미리 적어 두면 통화가 더 매끄러워요.",
+    more: "철자, 생년월일, 주소 (선택)",
     fullName: "영문 성명 (이름 성 순서)",
     fullNameExample: "예: Minho Kim",
     firstSpelling: "이름 철자 (자동)",
@@ -47,6 +50,7 @@ export const text = {
     mission: "무엇을 부탁할까요?",
     call: "전화 걸기",
     callTo: (name: string) => `${name}에 전화 걸기`,
+    callAs: "이 이름으로 전화 걸기",
     calling: "전화 거는 중...",
     notice:
       "무료 공개 테스트 중이라 하루 통화 수에 한도가 있어요. 통화는 녹음되고 글로 기록되며, 서비스를 고치기 위해 개발자가 내용을 확인할 수 있어요. 어느 링크로 오셨는지도 기록돼요. 응급 상황에는 911에 직접 전화하세요.",
@@ -56,6 +60,33 @@ export const text = {
     startFailed: "발신 요청에 실패했습니다.",
     replaceDraft: "지금 적고 있던 내용이 지워져요. 지난 요청을 불러올까요?",
     repeated: "지난 요청을 불러왔어요. 날짜와 시간을 이번에 맞게 고친 뒤 전화를 걸어 주세요.",
+  },
+  practice: {
+    title: "먼저 내 전화로 체험해 보세요",
+    lead: "AI가 내 휴대폰으로 전화해 식당 예약을 부탁해요. 식당 직원인 척 받아 보세요. 실제 예약은 되지 않아요.",
+    open: "체험해 보기",
+    phone: "내 휴대폰 번호",
+    phoneExample: "예: 604-555-0123",
+    needPhone: "전화받을 내 휴대폰 번호를 적어 주세요.",
+    start: "내 전화로 체험하기",
+    calling: "전화 거는 중...",
+    note: "꼭 본인 번호만 적어 주세요. 통화는 녹음되고 글로 기록되며, 서비스를 고치기 위해 개발자가 내용을 확인할 수 있어요. 하루 통화 수에 포함돼요.",
+    mission:
+      "내일 저녁 6시에 4명 예약. 5시 반에서 7시 사이면 다 괜찮음. 땅콩 알러지가 있음. 주차가 되는지 물어봐 줘.",
+    guideTitle: (from: string) => `${from}에서 전화가 와요`,
+    guideLead: "받은 뒤 스피커폰으로 켜 두면 자막을 같이 볼 수 있어요. AI는 예시 손님 Minho Kim을 대신해 말해요.",
+    linesTitle: "이렇게 답해 보세요. 한국어로 답해도 돼요.",
+    lines: [
+      { en: "Hello, Maple Kitchen.", meaning: "네, 메이플 키친입니다." },
+      { en: "For how many people?", meaning: "몇 분이세요?" },
+      { en: "6 p.m. is fine.", meaning: "저녁 6시 괜찮습니다." },
+      { en: "Yes, we have free parking.", meaning: "네, 무료 주차장이 있어요." },
+      { en: "Yes, that's right. Bye!", meaning: "네, 맞습니다. 안녕히 계세요!" },
+    ],
+    needsMe:
+      "AI가 손님에게 확인하려고 기다리고 있어요. 실제 통화라면 이때 직접 참여해 답하면 돼요. 지금은 “6 p.m. is fine.”이라고 말해 보세요.",
+    callerFallback: "CallForMe 번호",
+    badge: "체험",
   },
   helper: {
     all: "꼼꼼하게 적으셨어요",

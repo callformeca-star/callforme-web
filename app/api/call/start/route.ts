@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import twilio from "twilio";
+import { groupPhone } from "../../../lib/assistant";
 import { hangUp, hasEarlierUnclaimedCall, samePhone } from "../../../lib/calls";
 import { isOwner, overDailyLimit } from "../../../lib/beta";
 import { callLangColumn, langOf } from "../../../lang";
 import { parseCanadianPhone } from "../../../lib/phone";
+import { PRACTICE_PLACE, PRACTICE_PROFILE, PRACTICE_SCENARIO } from "../../../lib/practice";
 
 export const maxDuration = 60;
 
@@ -28,13 +30,20 @@ export async function POST(req: Request) {
   const t = lang.text;
   try {
     const body = await req.json();
+    const { testerKey = "", targetPhone } = body;
+    const practice = body.practice === true;
+    // 체험 통화의 내용은 서버가 정한다. 화면에서 보낸 문장이나 이름은 쓰지 않는다.
     const {
-      testerKey = "",
       scenarioType = "general",
       targetName = "",
-      targetPhone,
       missionOrder,
-    } = body;
+    } = practice
+      ? {
+          scenarioType: PRACTICE_SCENARIO,
+          targetName: PRACTICE_PLACE,
+          missionOrder: t.practice.mission,
+        }
+      : body;
 
     if (!targetPhone || !missionOrder) {
       return NextResponse.json(
@@ -45,8 +54,8 @@ export async function POST(req: Request) {
 
     const cleanTesterKey = String(testerKey || "").trim() || null;
 
-    let profileSnapshot: Record<string, unknown> | null = null;
-    if (cleanTesterKey) {
+    let profileSnapshot: object | null = practice ? PRACTICE_PROFILE : null;
+    if (cleanTesterKey && !practice) {
       const { data: testerProfile } = await supabase
         .from("profiles")
         .select(
@@ -174,6 +183,7 @@ export async function POST(req: Request) {
       ok: true,
       call: { ...callRecord, conference_name: conferenceName },
       conferenceName,
+      callerNumber: groupPhone(callerNumber),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Unknown error";

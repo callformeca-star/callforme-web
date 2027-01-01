@@ -5,6 +5,8 @@ import type { LangPack } from "../lang/types";
 import { spellingFromName } from "./spelling";
 
 export interface ProfileSnapshot {
+  // 테스터가 직접 받아 보는 체험 통화
+  practice?: boolean;
   full_name?: string | null;
   first_name_spelling?: string | null;
   last_name_spelling?: string | null;
@@ -125,6 +127,8 @@ export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
   ];
 }
 
+const PRACTICE_NOTE = `This is a demo call. The person answering is trying out the service and is playing the staff of the business above. Treat it exactly like a real call and stay the caller. They may not speak much English, so use simple, short sentences. If they say they want to stop, thank them and say goodbye.`;
+
 export function buildSystemPrompt(
   snap: ProfileSnapshot | null,
   mission: CallMission,
@@ -162,7 +166,7 @@ Scenario: ${mission.scenario_type || "general"}
 Calling: ${mission.target_name || "the recipient"}
 Task (may be written in ${lang.englishName}; understand it, but speak only English): ${
     mission.mission_order || "Assist politely with the request."
-  }
+  }${snap?.practice ? `\n${PRACTICE_NOTE}` : ""}
 
 [Today]
 Today is ${cal.today}.

@@ -57,7 +57,7 @@ export async function GET(req: Request) {
       supabase
         .from("calls")
         .select(
-          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at"
+          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at, practice:profile_snapshot->practice"
         )
         .order("created_at", { ascending: false })
         .order("id")
