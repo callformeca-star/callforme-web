@@ -9,7 +9,7 @@ import FeedbackCard from "./components/FeedbackCard";
 import InstallCard from "./components/InstallCard";
 import LangPicker from "./components/LangPicker";
 import MissionHelper from "./components/MissionHelper";
-import PracticeCard, { PracticeGuide, PracticeLines } from "./components/PracticeCard";
+import PracticeCard, { PracticeGuide, PracticeLine } from "./components/PracticeCard";
 import ProfileFields, { type TesterProfile } from "./components/ProfileFields";
 import ScenarioIcon from "./components/ScenarioIcon";
 import ShareButton from "./components/ShareButton";
@@ -17,6 +17,7 @@ import { LANG_HEADER } from "./lang";
 import { useLang } from "./lang/client";
 import { addHintLine, dropEmptyLines, getScenario, listScenarios, type MissionHint } from "./lib/missionHints";
 import { readAdminKey } from "./lib/feedback";
+import { awkwardHour } from "./lib/hours";
 import { isPractice } from "./lib/practice";
 import { linkFor, readSource, recordVisit } from "./lib/source";
 
@@ -103,6 +104,8 @@ export default function HomePage() {
   const [takeoverLoading, setTakeoverLoading] = useState(false);
   // 발신 양식의 오류와 통화 중 오류는 보이는 자리가 달라 따로 둔다.
   const [formError, setFormError] = useState("");
+  // 늦은 밤이나 이른 아침이라고 알려 준 번호와 그곳의 시각. 같은 번호로 한 번 더 누르면 건다.
+  const [late, setLate] = useState({ phone: "", time: "" });
   const [formNotice, setFormNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [statusNotice, setStatusNotice] = useState("");
@@ -447,11 +450,18 @@ export default function HomePage() {
       }
     }
 
+    const phone = targetPhone.trim();
+    const time = awkwardHour(phone, lang.code);
+    if (time && late.phone !== phone) {
+      setLate({ phone, time });
+      return;
+    }
+
     const failed = await startCall(
       {
         scenarioType,
         targetName: targetName.trim(),
-        targetPhone: targetPhone.trim(),
+        targetPhone: phone,
         missionOrder: mission,
       },
       true
@@ -459,6 +469,7 @@ export default function HomePage() {
     if (failed) return setFormError(failed);
     setMissionOrder("");
     setFormNotice("");
+    setLate({ phone: "", time: "" });
   }
 
   async function handleToggleTakeover() {
@@ -551,6 +562,7 @@ export default function HomePage() {
     !inProgress &&
     messages.some((m) => m.call_id === selectedCallId && m.speaker === "remote");
   const practicing = practice && inProgress;
+  const lateAsked = Boolean(late.phone) && late.phone === targetPhone.trim();
   const callStep = inProgress
     ? messages.some((m) => m.call_id === selectedCallId)
       ? 1
@@ -719,6 +731,12 @@ export default function HomePage() {
               </div>
             )}
 
+            {lateAsked && (
+              <p role="alert" className="rounded-2xl border-2 border-coral bg-coral-soft p-4 font-semibold text-coral-deep">
+                {t.form.late(late.time)}
+              </p>
+            )}
+
             {formError && (
               <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
                 {formError}
@@ -728,7 +746,9 @@ export default function HomePage() {
             <button type="submit" disabled={submitting || profileSaving} className="btn-main w-full text-lg">
               {submitting || profileSaving
                 ? t.form.calling
-                : askName && !savedProfile
+                : lateAsked
+                  ? t.form.callLate
+                  : askName && !savedProfile
                   ? t.form.callAs
                   : targetName.trim()
                     ? t.form.callTo(targetName.trim())
@@ -889,7 +909,7 @@ export default function HomePage() {
               </div>
             )}
 
-            {practicing && <PracticeLines />}
+            {practicing && <PracticeLine messages={messages} />}
 
             {selectedCallId && !practice && (
               <div className="flex flex-wrap gap-2">

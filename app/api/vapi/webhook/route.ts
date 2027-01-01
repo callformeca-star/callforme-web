@@ -146,6 +146,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, ignored: "Call not tracked in DB" });
     }
 
+    // 상대방 회선을 끊는다. 본인이 직접 통화 중일 때는 AI 회선이 끝나도 통화를 이어 가게 둔다.
+    const hangUpOthers = async () => {
+      if (callRow.is_taken_over) return;
+      const client = twilio(process.env.TWILIO_ACCOUNT_SID!, process.env.TWILIO_AUTH_TOKEN!);
+      await hangUp(client, [callRow.customer_call_sid, callRow.user_participant_sid]);
+    };
+
+    // AI가 먼저 끊으면 상대방이 빈 회의방에 남으므로, 통화 보고서를 기다리지 않고 바로 정리한다.
+    if (type === "status-update" && message.status === "ended") {
+      await hangUpOthers();
+      return NextResponse.json({ ok: true });
+    }
+
     // summary_ko, translation_ko 칸에는 통화를 부탁한 사람의 언어로 저장한다.
     const lang = callLang(callRow);
 
@@ -191,11 +204,7 @@ export async function POST(req: Request) {
         })
         .eq("id", callRow.id);
 
-      // AI 회선만 끝나면 상대방이 빈 회의방에 남는다. 본인이 직접 통화 중일 때는 끊지 않는다.
-      if (!callRow.is_taken_over) {
-        const client = twilio(process.env.TWILIO_ACCOUNT_SID!, process.env.TWILIO_AUTH_TOKEN!);
-        await hangUp(client, [callRow.customer_call_sid, callRow.user_participant_sid]);
-      }
+      await hangUpOthers();
     }
 
     return NextResponse.json({ ok: true });

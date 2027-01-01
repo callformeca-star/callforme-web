@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { dailyLimits, isOwner } from "../../lib/beta";
+import { dailyLimits, isOwner, ownerKeyReady } from "../../lib/beta";
 import { channelStats } from "../../lib/channelStats";
 
 const supabase = createClient(
@@ -26,17 +26,17 @@ async function allRows<T>(
 }
 
 export async function GET(req: Request) {
-  if (!isOwner(req)) return fail("비밀번호가 맞지 않습니다.", 401);
+  if (!isOwner(req)) {
+    // 비밀번호를 정하지 않았거나 너무 짧으면 무엇을 입력해도 열리지 않으므로 이유를 알려 준다.
+    if (!ownerKeyReady()) {
+      return fail("Vercel에 저장된 ADMIN_KEY가 없거나 12자보다 짧아요. 12자 이상으로 바꾸고 다시 배포해 주세요.", 401);
+    }
+    return fail("비밀번호가 맞지 않습니다.", 401);
+  }
 
-  // 피드백이 달린 통화의 대화만 볼 수 있다.
+  // 화면에 "개발자가 내용을 확인할 수 있어요"라고 알린 범위에서 대화를 보여 준다.
   const callId = new URL(req.url).searchParams.get("callId")?.trim();
   if (callId) {
-    const { data: fb } = await supabase
-      .from("call_feedbacks")
-      .select("id")
-      .eq("call_id", callId)
-      .limit(1);
-    if (!fb?.length) return fail("피드백이 없는 통화입니다.", 404);
     const { data, error } = await supabase
       .from("call_messages")
       .select("id, speaker, transcript_en, translation_ko")
@@ -57,7 +57,7 @@ export async function GET(req: Request) {
       supabase
         .from("calls")
         .select(
-          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at, practice:profile_snapshot->practice"
+          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at, status, practice:profile_snapshot->practice"
         )
         .order("created_at", { ascending: false })
         .order("id")
@@ -71,6 +71,7 @@ export async function GET(req: Request) {
   if (callsRes.error) return fail(callsRes.error.message, 500);
 
   const calls = callsRes.rows;
+  const sourceOf = new Map(visitorsRes.rows.map((v) => [v.tester_key, v.source]));
   const byId = new Map(calls.map((c) => [c.id, c]));
   const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
 
@@ -85,6 +86,17 @@ export async function GET(req: Request) {
     // 방문 기록 표가 아직 없어도 피드백은 볼 수 있어야 한다.
     channels: visitorsRes.error ? null : channelStats(visitorsRes.rows, calls),
     needsTable: ["42P01", "PGRST205"].includes(visitorsRes.error?.code ?? ""),
+    recent: calls.slice(0, 50).map((c) => ({
+      id: c.id,
+      created_at: c.created_at,
+      target_name: c.target_name,
+      mission_order: c.mission_order,
+      summary_ko: c.summary_ko,
+      duration_seconds: c.duration_seconds,
+      in_progress: c.status === "in-progress",
+      practice: c.practice === true,
+      source: sourceOf.get(c.tester_key ?? "") ?? "",
+    })),
     feedbacks: (feedbackRes.data ?? []).map((f) => {
       const c = f.call_id ? byId.get(f.call_id) : undefined;
       return {

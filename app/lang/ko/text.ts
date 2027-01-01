@@ -50,6 +50,9 @@ export const text = {
     mission: "무엇을 부탁할까요?",
     call: "전화 걸기",
     callTo: (name: string) => `${name}에 전화 걸기`,
+    late: (time: string) =>
+      `받는 곳은 지금 ${time}이에요. 너무 늦거나 이른 전화는 받는 분께 실례가 될 수 있어요. 그래도 걸려면 아래 버튼을 한 번 더 눌러 주세요.`,
+    callLate: "그래도 지금 전화 걸기",
     callAs: "이 이름으로 전화 걸기",
     calling: "전화 거는 중...",
     notice:
@@ -75,16 +78,21 @@ export const text = {
       "내일 저녁 6시에 4명 예약. 5시 반에서 7시 사이면 다 괜찮음. 땅콩 알러지가 있음. 주차가 되는지 물어봐 줘.",
     guideTitle: (from: string) => `${from}에서 전화가 와요`,
     guideLead: "받은 뒤 스피커폰으로 켜 두면 자막을 같이 볼 수 있어요. AI는 예시 손님 Minho Kim을 대신해 말해요.",
-    linesTitle: "이렇게 답해 보세요. 한국어로 답해도 돼요.",
-    lines: [
-      { en: "Hello, Maple Kitchen.", meaning: "네, 메이플 키친입니다." },
-      { en: "For how many people?", meaning: "몇 분이세요?" },
-      { en: "6 p.m. is fine.", meaning: "저녁 6시 괜찮습니다." },
-      { en: "Yes, we have free parking.", meaning: "네, 무료 주차장이 있어요." },
-      { en: "Yes, that's right. Bye!", meaning: "네, 맞습니다. 안녕히 계세요!" },
-    ],
+    sayNow: "지금 이렇게 답해 보세요",
+    sayFreely: "한국어로 답해도 되고, 다르게 답해도 돼요.",
+    yourTurnSoon: "잘하셨어요! 이제 AI가 말할 차례예요.",
+    // AI가 방금 한 말에 맞춰 하나씩 보여 준다.
+    lines: {
+      greet: { en: "Hello, Maple Kitchen.", meaning: "네, 메이플 키친입니다." },
+      goAhead: { en: "Yes, go ahead.", meaning: "네, 말씀하세요." },
+      time: { en: "Yes, 6 p.m. is fine.", meaning: "네, 저녁 6시 괜찮습니다." },
+      okay: { en: "Okay, no problem.", meaning: "네, 문제없습니다." },
+      parking: { en: "Yes, we have free parking.", meaning: "네, 무료 주차장이 있어요." },
+      confirm: { en: "Yes, that's right.", meaning: "네, 맞습니다." },
+      bye: { en: "Thank you, bye!", meaning: "감사합니다, 안녕히 계세요!" },
+    },
     needsMe:
-      "AI가 손님에게 확인하려고 기다리고 있어요. 실제 통화라면 이때 직접 참여해 답하면 돼요. 지금은 “6 p.m. is fine.”이라고 말해 보세요.",
+      "AI가 손님에게 확인하려고 기다리고 있어요. 실제 통화라면 이때 직접 참여해 답하면 돼요. 지금은 아래처럼 답하면 대화가 이어져요.",
     callerFallback: "CallForMe 번호",
     badge: "체험",
   },

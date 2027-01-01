@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import ChannelsCard from "../components/ChannelsCard";
 import type { ChannelRow } from "../lib/channelStats";
 import { ADMIN_KEY_STORAGE, issueLabel, outcomeLabel, OUTCOMES, readAdminKey } from "../lib/feedback";
+import { sourceLabel } from "../lib/source";
 
 interface Item {
   id: string;
@@ -21,9 +22,21 @@ interface Item {
     vapi_call_id: string | null;
   };
 }
+interface RecentCall {
+  id: string;
+  created_at: string;
+  target_name: string | null;
+  mission_order: string | null;
+  summary_ko: string | null;
+  duration_seconds: number | null;
+  in_progress: boolean;
+  practice: boolean;
+  source: string;
+}
 interface Data {
   stats: { calls: number; today: number; todayMax: number; people: number };
   feedbacks: Item[];
+  recent: RecentCall[];
   channels: ChannelRow[] | null;
   needsTable: boolean;
 }
@@ -41,6 +54,30 @@ const OUTCOME_COLOR: Record<string, string> = {
   fail: "bg-berry-soft text-berry-deep",
 };
 const noSubscribe = () => () => {};
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+
+// 누르면 그 통화의 대화를 불러와 보여 준다.
+function Talk({ messages, onOpen }: { messages?: Message[]; onOpen: () => void }) {
+  if (!messages) {
+    return (
+      <button type="button" onClick={onOpen} className="btn-quiet">
+        대화 보기
+      </button>
+    );
+  }
+  return (
+    <ul className="space-y-2 border-t border-line pt-3 text-sm">
+      {messages.length === 0 && <li className="text-soft">기록된 대화가 없어요.</li>}
+      {messages.map((m) => (
+        <li key={m.id}>
+          <b>{SPEAKER[m.speaker] ?? m.speaker}:</b> {m.translation_ko || m.transcript_en}
+          {m.translation_ko && <span className="block text-soft">{m.transcript_en}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function AdminPage() {
   const savedKey = useSyncExternalStore(noSubscribe, readAdminKey, () => "");
@@ -49,6 +86,7 @@ export default function AdminPage() {
   const [data, setData] = useState<Data | null>(null);
   const [filter, setFilter] = useState("all");
   const [talk, setTalk] = useState<Record<string, Message[]>>({});
+  const [showAll, setShowAll] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -137,6 +175,52 @@ export default function AdminPage() {
 
           <ChannelsCard channels={data.channels} needsTable={data.needsTable} />
 
+          <section className="card">
+            <h2 className="text-lg font-bold">최근 통화</h2>
+            {data.recent.length === 0 && <p className="mt-2 text-soft">아직 통화가 없어요.</p>}
+            <ul className="divide-y divide-line">
+              {data.recent.slice(0, showAll ? undefined : 10).map((c) => (
+                <li key={c.id} className="space-y-2 py-4">
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <span
+                      className={
+                        "rounded-full px-3 py-0.5 font-bold " + (c.practice ? "bg-sun-200" : "bg-leaf-soft text-leaf-deep")
+                      }
+                    >
+                      {c.practice ? "체험" : "실제"}
+                    </span>
+                    <b>{c.target_name || "업체명 없음"}</b>
+                    <span className="text-soft">
+                      {[
+                        when(c.created_at),
+                        c.in_progress ? "통화 중" : c.duration_seconds != null ? `${c.duration_seconds}초` : "연결 안 됨",
+                        c.source ? sourceLabel(c.source) : "기록 없음",
+                      ].join(" · ")}
+                    </span>
+                  </p>
+                  {!c.practice && (
+                    <p className="whitespace-pre-line text-sm">
+                      <b>부탁:</b> {c.mission_order}
+                    </p>
+                  )}
+                  {c.summary_ko && (
+                    <p className="whitespace-pre-line text-sm">
+                      <b>결과:</b> {c.summary_ko}
+                    </p>
+                  )}
+                  <Talk messages={talk[c.id]} onOpen={() => openTalk(c.id)} />
+                </li>
+              ))}
+            </ul>
+            {data.recent.length > 10 && !showAll && (
+              <button type="button" onClick={() => setShowAll(true)} className="btn-quiet w-full">
+                {data.recent.length - 10}통 더 보기
+              </button>
+            )}
+          </section>
+
+          <h2 className="pt-2 text-lg font-bold">남긴 의견</h2>
+
           <div className="flex flex-wrap gap-2">
             {[{ value: "all", label: "전체" }, ...OUTCOMES.map((value) => ({ value, label: outcomeLabel(value) }))].map((o) => (
               <button
@@ -173,7 +257,7 @@ export default function AdminPage() {
                 </span>
                 <span className="font-bold">{f.tester_name || "익명"}</span>
                 <span className="text-soft">
-                  {new Date(f.created_at).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}
+                  {when(f.created_at)}
                 </span>
               </div>
 
@@ -205,22 +289,7 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {f.call_id && !talk[f.call_id] && (
-                <button type="button" onClick={() => openTalk(f.call_id!)} className="btn-quiet">
-                  대화 보기
-                </button>
-              )}
-              {f.call_id && talk[f.call_id] && (
-                <ul className="space-y-2 border-t border-line pt-3 text-sm">
-                  {talk[f.call_id].length === 0 && <li className="text-soft">기록된 대화가 없어요.</li>}
-                  {talk[f.call_id].map((m) => (
-                    <li key={m.id}>
-                      <b>{SPEAKER[m.speaker] ?? m.speaker}:</b> {m.translation_ko || m.transcript_en}
-                      {m.translation_ko && <span className="block text-soft">{m.transcript_en}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {f.call_id && <Talk messages={talk[f.call_id]} onOpen={() => openTalk(f.call_id!)} />}
             </article>
           ))}
         </>

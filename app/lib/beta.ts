@@ -17,10 +17,12 @@ export const dailyLimits = () => ({
 const hash = (v: string) => createHash("sha256").update(v).digest();
 
 // 운영자 비밀번호(ADMIN_KEY)가 12자 미만이거나 없으면 운영자 기능은 모두 잠긴다.
+export const ownerKeyReady = () => (process.env.ADMIN_KEY?.trim() ?? "").length >= 12;
+
 export function isOwner(req: Request) {
   const key = process.env.ADMIN_KEY?.trim() ?? "";
   const given = req.headers.get("x-admin-key")?.trim() ?? "";
-  return key.length >= 12 && timingSafeEqual(hash(key), hash(given));
+  return ownerKeyReady() && timingSafeEqual(hash(key), hash(given));
 }
 
 // 한도를 넘었으면 테스터에게 보여 줄 문장을, 아니면 null을 돌려준다.

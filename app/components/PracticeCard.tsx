@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useLang } from "../lang/client";
+import { nextPracticeLine } from "../lib/practice";
 
 // 내 번호로 체험해 보기. onStart는 실패하면 보여 줄 문장을, 성공하면 빈 문자열을 돌려준다.
 export default function PracticeCard({
@@ -77,22 +78,24 @@ export function PracticeGuide({ from }: { from: string }) {
   );
 }
 
-// 무엇이라고 답하면 되는지 보여 준다. 자막을 가리지 않게 자막 아래에 둔다.
-export function PracticeLines() {
+// 지금 할 답을 하나만 크게 보여 준다. 자막을 가리지 않게 자막 아래에 둔다.
+export function PracticeLine({ messages }: { messages: { speaker: string; transcript_en: string }[] }) {
   const t = useLang().text.practice;
+  const step = nextPracticeLine(messages);
   return (
-    <div className="rounded-2xl border-2 border-sun-400 p-4">
-      <p className="font-bold">{t.linesTitle}</p>
-      <ul className="mt-2 space-y-1.5">
-        {t.lines.map((line) => (
-          <li key={line.en}>
-            <span lang="en" className="font-semibold">
-              {line.en}
-            </span>{" "}
-            <span className="text-sm text-soft">{line.meaning}</span>
-          </li>
-        ))}
-      </ul>
+    <div aria-live="polite" className="rounded-2xl border-2 border-sun-400 p-4">
+      {step ? (
+        <>
+          <p className="text-sm font-semibold text-soft">{t.sayNow}</p>
+          <p lang="en" className="mt-1 text-2xl font-extrabold">
+            {t.lines[step].en}
+          </p>
+          <p className="text-lg">{t.lines[step].meaning}</p>
+          <p className="mt-2 text-sm text-soft">{t.sayFreely}</p>
+        </>
+      ) : (
+        <p className="font-semibold">{t.yourTurnSoon}</p>
+      )}
     </div>
   );
 }

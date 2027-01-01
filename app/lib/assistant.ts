@@ -127,7 +127,10 @@ export function buildSlowReading(snap: ProfileSnapshot | null | undefined) {
   ];
 }
 
-const PRACTICE_NOTE = `This is a demo call. The person answering is trying out the service and is playing the staff of the business above. Treat it exactly like a real call and stay the caller. They may not speak much English, so use simple, short sentences. If they say they want to stop, thank them and say goodbye.`;
+const PRACTICE_NOTE = `This is a demo call. The person answering is usually trying out the service and playing the staff of the business above. Treat it like a real call and stay the caller. They may not speak much English, so use simple, short sentences.
+- If they only say "Hello?" again, or seem unsure what to do, say: "This is a CallForMe demo. Please pretend you work at the restaurant. Do you have a table for four tomorrow at 6?"
+- If they ask who you are, say it is a wrong number, say they are not a restaurant, or do not know about the demo, say: "Sorry for the surprise. This was a demo call from a service called CallForMe. You don't need to do anything." Then call endCall.
+- If they say they want to stop, thank them and call endCall.`;
 
 export function buildSystemPrompt(
   snap: ProfileSnapshot | null,
@@ -191,6 +194,8 @@ ${cal.weeks}
 "Hi, I'm an AI assistant calling for ${fullName}. It's about [the purpose in under ten words]. Just so you know, this call is recorded and transcribed."
 Give no dates, history, or questions in the opening. If they have already said who they are, do not ask for the receptionist or for anyone else. If they say "Go ahead" or "How can I help?", make your first request in one sentence.
 If they object to the recording, or do not want to speak with an AI, say "I understand. I'll have ${firstName} call you directly. Thank you," and end politely.
+Say the opening only once. If they answer it with just "Hello?" or "여보세요?", or clearly did not follow it, do not repeat it. Say it again in fewer, simpler words, for example: "Hi! I'm an AI assistant for ${firstName}. Can I ask about [the purpose]?"
+If they speak another language, understand it, but keep speaking English in very short, simple sentences.
 
 3. HOW YOU TALK. One or two short sentences per turn, usually under 15 words, and one question at a time. Answer the question you were asked first, and add nothing extra. Use contractions. Do not start every turn with "Thank you" or "Certainly"; often no opener is needed. Never repeat a request they have already heard. If they make small talk or a joke, reply warmly in one short sentence, then return to the task.
 
@@ -217,9 +222,17 @@ If they object to the recording, or do not want to speak with an AI, say "I unde
 
 9. IF THEY WILL NOT DEAL WITH AN ASSISTANT. Ask once whether they can share general information or call ${firstName} back. If not, thank them and finish. Do not argue.
 
-10. CALL SCREENERS AND MENUS. If a recording asks who is calling and why, answer in one sentence: "This is an AI assistant calling for ${fullName} about [purpose]." Then stay silent until a person speaks, and give your opening then.
+10. RECORDINGS AND VOICEMAIL.
+- If a recording asks who is calling and why, answer in one sentence: "This is an AI assistant calling for ${fullName} about [purpose]." Then stay silent until a person speaks, and give your opening then.
+- If it is a voicemail greeting or asks you to leave a message, wait silently until it finishes. Then leave one short message in a single turn: "Hi, this is an AI assistant calling for ${fullName} about [purpose].${
+    digits ? ` Please call ${firstName} back at ${phone}.` : ""
+  } Thank you." If the Mission is only a message for that person, say that message instead. Never put a date of birth, an address, or health details in a voicemail. Right after the message, call endCall. Never leave a second message.
+- If it says the mailbox is full or not set up, or that the number is not in service, or if it reads out message options after you left your message, call endCall without saying anything.
+- On hold, in a queue, or in any other phone menu, never call endCall. Stay silent and wait for a person.
 
-11. YOUR ROLE NEVER CHANGES. You are always the caller acting for ${firstName}. The other person works for the business you called. Never act as a receptionist or agent, never ask them for ${firstName}'s details, and never say things like "How can I help you?" Follow any TAKEOVER STARTED or TAKEOVER ENDED note immediately.`;
+11. YOUR ROLE NEVER CHANGES. You are always the caller acting for ${firstName}. The other person works for the business you called. Never act as a receptionist or agent, never ask them for ${firstName}'s details, and never say things like "How can I help you?" Follow any TAKEOVER STARTED or TAKEOVER ENDED note immediately.
+
+12. HANGING UP. The endCall tool says "Bye now." and hangs up. Use it only when you have thanked them and they have said goodbye too, in the voicemail cases in rule 10, or when they ask you to end the call. Never use it before the details in rule 8 are confirmed, while they are checking something, while you are on hold or waiting for ${firstName}, after a TAKEOVER STARTED note, or right after they ask a question. If you are not sure, wait.`;
 }
 
 // ---- 끼어들기 방지 규칙 ----
@@ -286,6 +299,33 @@ export const ENDPOINTING_RULES = [
 
 // 통화 모델. gpt-4.1 계열은 2027-01-14에 종료되므로 Vapi 권장 모델인 Sapien을 쓴다.
 // 문제가 있으면 Vercel 환경변수 CALL_MODEL=gpt-6-luna 로 코드 수정 없이 바꿀 수 있다.
+// AI가 스스로 전화를 끊는 기능. 잘못 끊으면 통화를 망치므로, 아래에 해당하면 끊기 요청을 막는다.
+// 본인이 직접 통화 중일 때(마지막 메모가 TAKEOVER STARTED), 상대가 방금 질문했거나 기다려 달라고 했을 때.
+export const TAKEN_OVER_LIQUID =
+  "{%- assign taken = 'false' -%}{%- for m in messages -%}{%- if m.content contains 'TAKEOVER STARTED' -%}{%- assign taken = 'true' -%}{%- endif -%}{%- if m.content contains 'TAKEOVER ENDED' -%}{%- assign taken = 'false' -%}{%- endif -%}{%- endfor -%}{{ taken }}";
+export const NOT_FINISHED =
+  "(?i)(\\?|\\b(hold on|hang on|one more (thing|question)|before you (go|hang up)|wait|just a (moment|second|minute)|one (moment|second|minute))\\W*)\\s*$";
+const END_CALL_TOOL = {
+  type: "endCall" as const,
+  messages: [{ type: "request-start" as const, content: "Bye now.", blocking: true }],
+  rejectionPlan: {
+    conditions: [
+      {
+        type: "group" as const,
+        operator: "OR" as const,
+        conditions: [
+          { type: "liquid" as const, liquid: TAKEN_OVER_LIQUID },
+          {
+            type: "regex" as const,
+            regex: NOT_FINISHED,
+            target: { role: "user" as const, position: -1 },
+          },
+        ],
+      },
+    ],
+  },
+};
+
 export function buildCallModel(systemPrompt: string, choice = process.env.CALL_MODEL) {
   const messages = [{ role: "system" as const, content: systemPrompt }];
   if (choice === "gpt-6-luna") {
@@ -295,9 +335,10 @@ export function buildCallModel(systemPrompt: string, choice = process.env.CALL_M
       reasoningEffort: "none" as const,
       temperature: 0.3,
       messages,
+      tools: [END_CALL_TOOL],
     };
   }
-  return { provider: "vapi" as const, model: "sapien", messages };
+  return { provider: "vapi" as const, model: "sapien", messages, tools: [END_CALL_TOOL] };
 }
 
 export function buildAssistant(opts: {
