@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { dailyLimits, isOwner, ownerKeyReady } from "../../lib/beta";
+import { dailyLimits, isOwner, ownerKeyReady, unlimitedNumbers } from "../../lib/beta";
 import { channelStats } from "../../lib/channelStats";
 
 const supabase = createClient(
@@ -81,6 +81,7 @@ export async function GET(req: Request) {
       calls: calls.length,
       today: calls.filter((c) => new Date(c.created_at).getTime() > dayAgo).length,
       todayMax: dailyLimits().total,
+      unlimited: (await unlimitedNumbers(supabase)).map((n) => n.slice(-4)),
       people: new Set(calls.map((c) => c.tester_key).filter(Boolean)).size,
     },
     // 방문 기록 표가 아직 없어도 피드백은 볼 수 있어야 한다.

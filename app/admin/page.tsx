@@ -35,7 +35,7 @@ interface RecentCall {
   source: string;
 }
 interface Data {
-  stats: { calls: number; today: number; todayMax: number; people: number };
+  stats: { calls: number; today: number; todayMax: number; people: number; unlimited: string[] };
   feedbacks: Item[];
   recent: RecentCall[];
   channels: ChannelRow[] | null;
@@ -160,19 +160,25 @@ export default function AdminPage() {
 
       {data && (
         <>
-          <dl className="card grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              ["테스터", `${data.stats.people}명`],
-              ["전체 통화", `${data.stats.calls}통`],
-              ["최근 24시간", `${data.stats.today} / ${data.stats.todayMax}통`],
-              ["피드백", `${data.feedbacks.length}개`],
-            ].map(([name, value]) => (
-              <div key={name}>
-                <dt className="text-sm text-soft">{name}</dt>
-                <dd className="text-xl font-extrabold tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="card space-y-3">
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {[
+                ["테스터", `${data.stats.people}명`],
+                ["전체 통화", `${data.stats.calls}통`],
+                ["최근 24시간", `${data.stats.today} / ${data.stats.todayMax}통`],
+                ["피드백", `${data.feedbacks.length}개`],
+              ].map(([name, value]) => (
+                <div key={name}>
+                  <dt className="text-sm text-soft">{name}</dt>
+                  <dd className="text-xl font-extrabold tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-sm text-soft">
+              하루 한도 없는 번호:{" "}
+              {data.stats.unlimited.length ? data.stats.unlimited.map((n) => `끝자리 ${n}`).join(", ") : "없음"}
+            </p>
+          </div>
 
           <ChannelsCard channels={data.channels} needsTable={data.needsTable} />
 
