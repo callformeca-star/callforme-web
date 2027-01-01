@@ -260,6 +260,10 @@ export const HOLD_REQUEST =
 // 문장이 중간에 끊긴 채 멈춘 경우. 음성 인식이 마침표를 붙여도 끝난 문장으로 보지 않는다.
 export const UNFINISHED =
   "\\b(and|or|but|then|also|actually|the|a|an|to|for|of|on|at|in|with|his|her|their|your|my|is|are|because|um+|uh+|hmm+|how|what|oh,? sorry|can you|can i|could you|do you|do you want|did you|how about|what about|i can|i do|you can|we can|we have|so)[^\\w?]*$";
+// 말을 꺼내다 멈춘 조각. 음성 인식이 물음표나 마침표를 붙여 끝난 말처럼 보이지만 뒤가 이어진다.
+// 실제 통화: "Uh, you have any?" (2.6초 뒤) "Oh, okay. So you have a peanut allergy."
+const STARTERS = "^\\W*((uh+|um+|oh|so|and|okay|ok|well|yeah|sure|alright|all right)\\W+)*";
+export const CUT_OFF = `${STARTERS}((you|we|they|i) (have|need|want)( any| some| a)?|(we|i|you) can (do|get|make|give|take|offer)|(is|are|was|will) (there|it|that|this|you)( be)?( any| a)?|(would|could|did|have) you)\\W*$|${STARTERS}(what time|which|when|where|who|if|maybe|for)[^\\w?]*$|\\b(the|an|your|his|her|their|my|and|or|any other)\\W*\\?\\W*$`;
 // 시간이나 날짜로 끝난 제안. "9 AM." 뒤에는 "And then..."처럼 설명이 이어지는 일이 많다.
 export const TIME_OFFER =
   "(\\b[ap]\\W{0,2}m|o'clock|noon|morning|afternoon|(mon|tues|wednes|thurs|fri|satur|sun)day|\\d(st|nd|rd|th)?)[^?\\w]*$";
@@ -291,6 +295,7 @@ export const ENDPOINTING_RULES = [
   customerRule(FILLER_ONLY, 2.5),
   customerRule(HOLD_REQUEST, 0.8),
   customerRule(CHECKING, 4),
+  customerRule(CUT_OFF, 3),
   customerRule(UNFINISHED, 2.5),
   customerRule(TIME_OFFER, 1.4),
   customerRule(VALUE_QUESTION, 1),
