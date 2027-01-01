@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLang } from "../lang/client";
 import { nextPracticeLine } from "../lib/practice";
+import VoicePicker from "./VoicePicker";
 
 // 내 번호로 체험해 보기. onStart는 실패하면 보여 줄 문장을, 성공하면 빈 문자열을 돌려준다.
 export default function PracticeCard({
@@ -48,6 +49,7 @@ export default function PracticeCard({
               className="field"
             />
           </div>
+          <VoicePicker />
           {error && (
             <p role="alert" className="rounded-xl bg-berry-soft p-3 text-sm text-berry-deep">
               {error}

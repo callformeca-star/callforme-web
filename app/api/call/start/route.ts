@@ -6,6 +6,7 @@ import { hangUp, hasEarlierUnclaimedCall, samePhone } from "../../../lib/calls";
 import { isOwner, overDailyLimit } from "../../../lib/beta";
 import { callLangColumn, langOf } from "../../../lang";
 import { parseCanadianPhone } from "../../../lib/phone";
+import { toVoice } from "../../../lib/voices";
 import { PRACTICE_PLACE, PRACTICE_PROFILE, PRACTICE_SCENARIO } from "../../../lib/practice";
 
 export const maxDuration = 60;
@@ -108,7 +109,8 @@ export async function POST(req: Request) {
       .from("calls")
       .insert({
         tester_key: cleanTesterKey,
-        profile_snapshot: profileSnapshot,
+        // 프로필이 없는 통화(운영자)는 웹훅이 기본 프로필을 읽어 온다.
+        profile_snapshot: { ...(profileSnapshot ?? { default_profile: true }), voice: toVoice(body.voice) },
         scenario_type: scenarioType,
         target_name: targetName,
         target_phone: formattedTargetPhone,

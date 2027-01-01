@@ -57,7 +57,7 @@ export async function GET(req: Request) {
       supabase
         .from("calls")
         .select(
-          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at, status, practice:profile_snapshot->practice"
+          "id, tester_key, target_name, scenario_type, mission_order, summary_ko, duration_seconds, vapi_call_id, created_at, status, practice:profile_snapshot->practice, voice:profile_snapshot->voice"
         )
         .order("created_at", { ascending: false })
         .order("id")
@@ -95,6 +95,7 @@ export async function GET(req: Request) {
       duration_seconds: c.duration_seconds,
       in_progress: c.status === "in-progress",
       practice: c.practice === true,
+      voice: typeof c.voice === "string" ? c.voice : "",
       source: sourceOf.get(c.tester_key ?? "") ?? "",
     })),
     feedbacks: (feedbackRes.data ?? []).map((f) => {

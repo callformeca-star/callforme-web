@@ -31,6 +31,7 @@ interface RecentCall {
   duration_seconds: number | null;
   in_progress: boolean;
   practice: boolean;
+  voice: string;
   source: string;
 }
 interface Data {
@@ -195,7 +196,8 @@ export default function AdminPage() {
                         when(c.created_at),
                         c.in_progress ? "통화 중" : c.duration_seconds != null ? `${c.duration_seconds}초` : "연결 안 됨",
                         c.source ? sourceLabel(c.source) : "기록 없음",
-                      ].join(" · ")}
+                        c.voice,
+                      ].filter(Boolean).join(" · ")}
                     </span>
                   </p>
                   {!c.practice && (

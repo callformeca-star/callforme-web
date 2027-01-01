@@ -9,6 +9,7 @@ import FeedbackCard from "./components/FeedbackCard";
 import InstallCard from "./components/InstallCard";
 import LangPicker from "./components/LangPicker";
 import MissionHelper from "./components/MissionHelper";
+import VoicePicker, { readVoice } from "./components/VoicePicker";
 import PracticeCard, { PracticeGuide, PracticeLine } from "./components/PracticeCard";
 import ProfileFields, { type TesterProfile } from "./components/ProfileFields";
 import ScenarioIcon from "./components/ScenarioIcon";
@@ -394,7 +395,7 @@ export default function HomePage() {
           // 운영자가 /admin에 로그인한 브라우저에서는 하루 한도를 적용하지 않는다.
           ...(readAdminKey() && { "x-admin-key": readAdminKey() }),
         },
-        body: JSON.stringify({ testerKey, ...body }),
+        body: JSON.stringify({ testerKey, voice: readVoice(), ...body }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) return data.error || t.form.startFailed;
@@ -714,6 +715,8 @@ export default function HomePage() {
               />
               <MissionHelper scenario={scenario} text={missionOrder} onPick={handlePickHint} />
             </div>
+
+            <VoicePicker note={t.voice.tryFirst} />
 
             {askName && !savedProfile && (
               <div className="space-y-3 rounded-2xl border-2 border-coral bg-coral-soft p-4">

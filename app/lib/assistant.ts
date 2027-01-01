@@ -3,10 +3,15 @@ import type { LangPack } from "../lang/types";
 
 // 음성 AI의 프롬프트와 타이밍 설정. 통화 품질에 관한 값은 모두 이 파일에서 관리한다.
 import { spellingFromName } from "./spelling";
+import { toVoice } from "./voices";
 
 export interface ProfileSnapshot {
   // 테스터가 직접 받아 보는 체험 통화
   practice?: boolean;
+  // 고른 AI 목소리
+  voice?: string | null;
+  // 프로필 없이 건 운영자 통화. 웹훅이 기본 프로필로 채운다.
+  default_profile?: boolean;
   full_name?: string | null;
   first_name_spelling?: string | null;
   last_name_spelling?: string | null;
@@ -400,7 +405,9 @@ export function buildAssistant(opts: {
     },
     voice: {
       provider: "vapi" as const,
-      voiceId: "Kai",
+      voiceId: toVoice(opts.profile?.voice),
+      // 신버전(2)이 더 자연스럽고 저렴하다. 문제가 있으면 Vercel 환경변수 VOICE_VERSION=1 로 되돌린다.
+      version: process.env.VOICE_VERSION === "1" ? ("1" as const) : ("2" as const),
       speed: 0.86,
       chunkPlan: { formatPlan: { replacements: buildSlowReading(opts.profile) } },
     },

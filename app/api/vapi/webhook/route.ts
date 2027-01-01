@@ -96,14 +96,15 @@ export async function POST(req: Request) {
       }
 
       let snap = (activeCall.profile_snapshot ?? null) as ProfileSnapshot | null;
-      if (!snap) {
+      if (!snap || snap.default_profile) {
+        const voice = snap?.voice;
         const { data: prof } = await supabase
           .from("profiles")
           .select("*")
           .is("tester_key", null)
           .limit(1)
           .maybeSingle();
-        snap = prof as ProfileSnapshot | null;
+        if (prof) snap = { ...(prof as ProfileSnapshot), voice };
       }
 
       const appUrl =
